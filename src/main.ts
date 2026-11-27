@@ -5,20 +5,22 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { JWKS_PATH } from './access-token/jwks.controller';
+import { toOrigin } from './applications/cookie-origin.guard';
+import { TrustedOrigins } from './applications/trusted-origins';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { bodyParseErrorHandler } from './common/body-parse-errors';
 import { rejectPrototypeKeys } from './common/json-body';
 import { REQUEST_ID_HEADER, requestIdMiddleware } from './common/request-context';
 import { RequestLogger } from './common/request-logger';
-import { type Env, isProduction } from './config/env';
+import type { Env } from './config/env';
 
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60;
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: new RequestLogger() });
   const config = app.get(ConfigService<Env, true>);
-  const production = isProduction({ NODE_ENV: config.get('NODE_ENV', { infer: true }) });
+  const production = config.get('PRODUCTION', { infer: true });
 
   // Behind the TLS proxy in production, so req.ip and req.secure describe the client.
   app.set('trust proxy', config.get('TRUST_PROXY', { infer: true }));
@@ -46,10 +48,18 @@ async function bootstrap(): Promise<void> {
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
   app.useGlobalFilters(new AllExceptionsFilter());
-  // Applications log Users in by calling the API directly from their own origin. A fixed list from
-  // config for now; ticket 07 replaces it with each registered Application's allowed origins.
+  // Applications log Users in by calling the API directly from their own origin, so CORS allows
+  // exactly the origins the cookie endpoints' Origin check trusts.
+  const trustedOrigins = app.get(TrustedOrigins);
   app.enableCors({
-    origin: [...config.get('CORS_ALLOWED_ORIGINS', { infer: true })],
+    origin: (origin, allow) => {
+      const normalized = origin === undefined ? null : toOrigin(origin);
+      if (normalized === null) return allow(null, false);
+      trustedOrigins.isTrusted(normalized).then(
+        (trusted) => allow(null, trusted),
+        (error: unknown) => allow(error instanceof Error ? error : new Error(String(error))),
+      );
+    },
     credentials: true,
     exposedHeaders: [REQUEST_ID_HEADER],
   });

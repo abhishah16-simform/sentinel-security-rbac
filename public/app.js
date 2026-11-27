@@ -21,12 +21,20 @@
     apiStat.className = 'badge ' + (healthy ? 'ok' : 'bad');
   }
 
+  // A healthy answer lists each check; a failed one (503) says only that a dependency is down,
+  // so nothing about it reaches the browser.
   fetch('/v1/health')
     .then(function (res) {
+      if (!res.ok) return { failed: true };
       return res.json();
     })
     .then(function (body) {
       list.replaceChildren(row('API', true));
+      if (body.failed) {
+        list.append(row('Dependencies', false));
+        setApiStat(false);
+        return;
+      }
       const checks = Object.assign({}, body.info, body.error);
       let healthy = true;
       Object.keys(checks).forEach(function (name) {
