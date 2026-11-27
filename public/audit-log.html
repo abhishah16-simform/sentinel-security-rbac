@@ -60,6 +60,31 @@
               </div>
             </section>
 
+            <section class="card" aria-labelledby="export-title">
+              <div class="card-header">
+                <div>
+                  <h2 id="export-title">Export for an auditor</h2>
+                  <p>A CSV of every entry in a time range, oldest first, headed by the result of a whole-chain integrity check. Each export is recorded in this log.</p>
+                </div>
+                <span class="icon-tile"><i data-icon="download"></i></span>
+              </div>
+              <div class="card-body padded">
+                <form id="export-form" class="filters">
+                  <label>
+                    From
+                    <input type="datetime-local" name="from" required />
+                  </label>
+                  <label>
+                    To
+                    <input type="datetime-local" name="to" required />
+                  </label>
+                  <div class="filter-actions">
+                    <button type="submit" class="secondary" id="export"><i data-icon="download"></i>Download CSV</button>
+                  </div>
+                </form>
+              </div>
+            </section>
+
             <section class="card" aria-labelledby="events-title">
               <div class="card-header">
                 <div>

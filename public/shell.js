@@ -54,6 +54,7 @@
     '<nav class="nav-section" aria-label="Compliance">' +
     '<div class="nav-label">Compliance</div>' +
     adminItem('/audit-log.html', 'list', 'Audit log') +
+    adminItem('/access-by-member.html', 'user', 'Access by member') +
     adminItem('/expiring-access.html', 'clock', 'Expiring access') +
     adminItem('/access-reviews.html', 'clipboardCheck', 'Access reviews') +
     adminItem('/security-alerts.html', 'bell', 'Security alerts') +

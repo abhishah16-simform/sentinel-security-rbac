@@ -14,14 +14,22 @@
     }
   }
 
-  async function request(path, options) {
+  // read turns a successful response into the result; by default its JSON body.
+  async function request(path, options, read) {
     const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, options));
     if (!res.ok) {
       const error = new Error(await readError(res));
       error.status = res.status;
       throw error;
     }
+    if (read) return read(res);
     return res.status === 204 ? null : res.json();
+  }
+
+  // The filename a Content-Disposition: attachment header suggests, if any.
+  function attachmentName(res) {
+    const match = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') || '');
+    return match ? match[1] : null;
   }
 
   function postJson(path, body) {
@@ -66,12 +74,12 @@
     }
   }
 
-  async function api(path, options) {
+  async function api(path, options, read) {
     if (!accessToken) await refresh();
     const withAuth = function () {
       const opts = Object.assign({}, options);
       opts.headers = Object.assign({}, opts.headers, { Authorization: 'Bearer ' + accessToken });
-      return request(path, opts);
+      return request(path, opts, read);
     };
     try {
       return await withAuth();
@@ -92,6 +100,23 @@
   window.Sentinel = {
     postJson: postJson,
     api: api,
+    // GETs a file with the access token and has the browser save it, under the server's filename.
+    async download(path, fallbackName) {
+      const file = await api(path, {}, async function (res) {
+        return { blob: await res.blob(), name: attachmentName(res) || fallbackName };
+      });
+      const url = URL.createObjectURL(file.blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 0);
+      return file.name;
+    },
     claims: claims,
     // Makes a Tenant the Active Tenant: the refresh cookie is swapped for new tokens carrying it.
     async switchTenant(tenantId) {

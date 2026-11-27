@@ -175,6 +175,34 @@
     }
   });
 
+  // Defaults to the last 30 days, in the browser's local time.
+  const exportForm = document.getElementById('export-form');
+  function localInput(date) {
+    const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  }
+  const now = new Date();
+  exportForm.elements.to.value = localInput(now);
+  exportForm.elements.from.value = localInput(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+
+  exportForm.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const button = document.getElementById('export');
+    const data = new FormData(exportForm);
+    const params = new URLSearchParams({ from: toIso(data.get('from'), false), to: toIso(data.get('to'), true) });
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      const name = await Sentinel.download('/v1/audit-events/export?' + params.toString(), 'audit-log.csv');
+      showMessage(message, 'Downloaded ' + name + '.', 'success');
+    } catch (error) {
+      showMessage(message, error.message, 'error');
+    } finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  });
+
   async function load() {
     if (!(await Sentinel.resume())) {
       window.location.href = '/login.html';

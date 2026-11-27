@@ -1,0 +1,36 @@
+# Compliance reports (ticket 17). Tenant Admins only; get a token with an Active Tenant through
+# http/auth.http and http/tenants.http. In the console: Compliance > Access by member, and the
+# "Export for an auditor" card on the Audit log page.
+
+@baseUrl = http://localhost:9800
+@accessToken = paste-access-token-with-tid
+@membershipId = paste-membership-id
+
+### Access by Membership: everything one Membership can do now, across all its active Roles,
+### grouped by Application. Allows overridden by an unconditional deny have overriddenByDeny: true.
+GET {{baseUrl}}/v1/tenants/current/memberships/{{membershipId}}/effective-permissions
+Authorization: Bearer {{accessToken}}
+
+### Audit Log export as CSV (attachment), oldest first. from is inclusive, to is exclusive; both
+### are required. The # lines at the top hold the whole-chain integrity check, made in the same
+### database snapshot as the rows. The export is itself recorded as audit.exported.
+GET {{baseUrl}}/v1/audit-events/export?from=2026-01-01T00:00:00Z&to=2030-01-01T00:00:00Z
+Authorization: Bearer {{accessToken}}
+
+### 400: from must be earlier than to
+GET {{baseUrl}}/v1/audit-events/export?from=2030-01-01T00:00:00Z&to=2026-01-01T00:00:00Z
+Authorization: Bearer {{accessToken}}
+
+### 400: to is required
+GET {{baseUrl}}/v1/audit-events/export?from=2026-01-01T00:00:00Z
+Authorization: Bearer {{accessToken}}
+
+# A range holding more than 50000 entries is refused with 400; split it into smaller ranges.
+#
+# To check the hashes yourself, skip the # lines and, for each row with a seq, compute
+# SHA-256(prevHash + canonical JSON) where the canonical JSON has sorted keys, no whitespace, and
+# the fields id, tenantId, seq, eventType, actorUserId, targetType, targetId, applicationId,
+# payload (parsed) and createdAt (= occurredAt); empty cells are null. It must equal hash.
+#
+# To see the integrity line say BROKEN, tamper with an entry as described in http/audit.http.
+# Members who aren't Tenant Admins get 403 from both endpoints.

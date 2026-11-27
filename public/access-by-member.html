@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Access by Member · SENTINEL</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar"></aside>
+      <div class="app-main">
+        <header class="app-header">
+          <button type="button" class="ghost icon sidebar-toggle" data-sidebar-toggle aria-label="Open navigation">
+            <i data-icon="menu"></i>
+          </button>
+          <nav class="breadcrumbs" aria-label="Breadcrumb">
+            <span data-crumb-tenant>Personal</span><span class="sep">/</span><span aria-current="page">Access by Member</span>
+          </nav>
+          <div class="header-end"><span id="health-pill" hidden></span></div>
+        </header>
+
+        <main class="page">
+          <div class="page-header">
+            <div>
+              <h1>Access by Member</h1>
+              <p class="subtitle">Everything one member can do right now, across all their Roles and Applications.</p>
+            </div>
+          </div>
+
+          <div id="loading" class="card skeleton-wrap">
+            <div class="skeleton"></div>
+            <div class="skeleton" style="width: 70%"></div>
+          </div>
+
+          <section id="blocked" class="card" hidden>
+            <div class="empty">
+              <span class="icon-tile"><i data-icon="lock"></i></span>
+              <strong id="blocked-title"></strong>
+              <span id="blocked-text"></span>
+              <a class="button secondary" href="/tenants.html" id="blocked-link" hidden>Choose a Tenant</a>
+            </div>
+          </section>
+
+          <div id="console" class="stack" hidden>
+            <section class="card" aria-labelledby="member-title">
+              <div class="card-header">
+                <div>
+                  <h2 id="member-title">Member</h2>
+                  <p id="member-subtitle">Choose a member to see their access.</p>
+                </div>
+                <span class="icon-tile"><i data-icon="user"></i></span>
+              </div>
+              <form id="filters" class="inline-form filters">
+                <label>
+                  Member
+                  <select name="membership" id="member">
+                    <option value="">Choose a member</option>
+                  </select>
+                </label>
+              </form>
+            </section>
+
+            <section class="card" aria-labelledby="roles-title" id="roles" hidden>
+              <div class="card-header">
+                <div>
+                  <h2 id="roles-title">Active Roles</h2>
+                  <p>Role Assignments that give access now. <a id="manage-link" href="/role-assignments.html">Manage in Role assignments</a></p>
+                </div>
+                <span class="icon-tile"><i data-icon="shieldCheck"></i></span>
+              </div>
+              <div class="table-wrap" id="roles-table">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Role</th>
+                      <th scope="col">Application</th>
+                      <th scope="col">Expires</th>
+                      <th scope="col">Assigned</th>
+                    </tr>
+                  </thead>
+                  <tbody id="roles-rows"></tbody>
+                </table>
+              </div>
+              <div id="roles-empty" class="empty" hidden>
+                <span class="icon-tile"><i data-icon="lock"></i></span>
+                <strong>No active Roles</strong>
+                <span>This member holds no active Role Assignments, so every Access Check is denied.</span>
+              </div>
+            </section>
+
+            <div id="applications" class="stack"></div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <p id="message" class="message toast" role="status" aria-live="polite" hidden></p>
+
+    <script src="/icons.js"></script>
+    <script src="/forms.js"></script>
+    <script src="/session.js"></script>
+    <script src="/shell.js"></script>
+    <script src="/access-by-member.js"></script>
+  </body>
+</html>

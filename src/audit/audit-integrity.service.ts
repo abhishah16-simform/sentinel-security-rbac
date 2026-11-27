@@ -119,13 +119,18 @@ export class AuditIntegrity {
     return this.prisma.$transaction(
       async (tx) => {
         if (tenantId !== null) await setTenantContext(tx, tenantId);
-        return this.walk(tx, tenantId);
+        return this.verifyChainIn(tx, tenantId);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: VERIFY_TIMEOUT_MS },
     );
   }
 
-  private async walk(tx: ScopedTransaction, tenantId: string | null): Promise<IntegrityReport> {
+  /**
+   * Verifies a chain inside the caller's transaction, which must already be in that chain's Tenant
+   * context (none for the platform chain) and should be REPEATABLE READ, so that entries written
+   * during the walk can't look like tampering.
+   */
+  async verifyChainIn(tx: ScopedTransaction, tenantId: string | null): Promise<IntegrityReport> {
     const head = await tx.auditChainHead.findUnique({ where: { chain: tenantId ?? PLATFORM_CHAIN } });
     const headSeq = head?.seq ?? 0;
     const headHash = head?.hash ?? GENESIS_HASH;
