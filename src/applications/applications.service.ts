@@ -135,6 +135,11 @@ export class ApplicationsService {
     private readonly audit: AuditLog,
   ) {}
 
+  /** True when some registered Application lists this origin (scheme://host[:port]) as allowed. */
+  async isAllowedOrigin(origin: string): Promise<boolean> {
+    return (await this.prisma.application.count({ where: { allowedOrigins: { has: origin } } })) > 0;
+  }
+
   /**
    * The Application these client credentials belong to, or null if the client ID is unknown or the
    * secret isn't its current one. Hashes are compared in constant time.

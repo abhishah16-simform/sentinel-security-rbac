@@ -1,0 +1,44 @@
+# Security headers, CSRF defence, request IDs and safe errors (ticket 23).
+# Easiest with curl -i, so every response header shows.
+
+@baseUrl = http://localhost:9800
+
+### Security headers on every response: Content-Security-Policy (script-src 'self', no inline
+### scripts), X-Frame-Options DENY, X-Content-Type-Options, Referrer-Policy and the rest.
+### Strict-Transport-Security appears only with NODE_ENV=production.
+HEAD {{baseUrl}}/login.html
+
+### Request ID: a UUID in X-Request-Id comes back unchanged...
+GET {{baseUrl}}/v1/health
+X-Request-Id: 11111111-2222-4333-8444-555555555555
+
+### ...anything else is replaced by a new one
+GET {{baseUrl}}/v1/health
+X-Request-Id: not-a-uuid
+
+### Every error body is { statusCode, message, requestId }
+GET {{baseUrl}}/v1/nope
+
+### Malformed JSON: 400 (not a 404 or 500)
+POST {{baseUrl}}/v1/auth/login
+Content-Type: application/json
+
+{bad
+
+### Cookie endpoints refuse another site's Origin with 403 (also with no Origin or Referer at all)
+POST {{baseUrl}}/v1/auth/refresh
+Origin: https://evil.example
+
+### Sentinel's own origin (APP_URL), CORS_ALLOWED_ORIGINS and Applications' allowed origins pass
+POST {{baseUrl}}/v1/auth/refresh
+Origin: {{baseUrl}}
+
+# Unexpected errors answer { "statusCode": 500, "message": "Internal server error", "requestId" }
+# and log the detail under that request ID. To see one, hold a lock on your User row so creating
+# a Tenant times out (Prisma's 5 s transaction limit):
+#
+#   psql: BEGIN; SELECT id FROM users WHERE email = 'you@example.com' FOR UPDATE; SELECT pg_sleep(9); ROLLBACK;
+#   then, within 9 s: POST /v1/tenants { "name": "Locked Co" } with your access token
+#
+# The server log shows "ERROR [Exceptions] [request <id>]" with the Prisma error; the client sees
+# only the generic body.

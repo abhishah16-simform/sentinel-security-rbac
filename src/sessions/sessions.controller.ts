@@ -2,6 +2,7 @@ import { Body, Controller, Delete, HttpCode, HttpStatus, Post, Put, Req, Res, Un
 import type { Request, Response } from 'express';
 import { AccessTokenGuard, CurrentClaims } from '../access-token/access-token.guard';
 import type { AccessTokenClaims } from '../access-token/access-token.service';
+import { CookieOriginGuard } from '../applications/cookie-origin.guard';
 import {
   CompletePasswordResetDto,
   LoginMfaDto,
@@ -118,6 +119,7 @@ export class SessionsController {
   /** Silent refresh: swaps the refresh-token cookie for a new one and a new access token. */
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(CookieOriginGuard)
   refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AccessTokenResponse> {
     return withRefreshCookie(req, res, (refreshToken) => this.sessions.refresh(refreshToken));
   }
@@ -128,6 +130,7 @@ export class SessionsController {
    */
   @Put('refresh/active-tenant')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(CookieOriginGuard)
   switchTenant(
     @Req() req: Request,
     @Body() body: SwitchTenantDto,
@@ -139,6 +142,7 @@ export class SessionsController {
   /** Log out: revokes the refresh token in the cookie (and the rest of its login's chain). */
   @Delete('refresh')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(CookieOriginGuard)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
     const refreshToken = readRefreshCookie(req);
     if (refreshToken) await this.sessions.logout(refreshToken);

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AccessTokenModule } from '../access-token/access-token.module';
+import { ApplicationsModule } from '../applications/applications.module';
 import { AuditModule } from '../audit/audit.module';
 import { IdentityModule } from '../identity/identity.module';
 import { TenancyModule } from '../tenancy/tenancy.module';
@@ -9,7 +10,7 @@ import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 
 @Module({
-  imports: [AccessTokenModule, AuditModule, IdentityModule, TenancyModule],
+  imports: [AccessTokenModule, ApplicationsModule, AuditModule, IdentityModule, TenancyModule],
   controllers: [SessionsController, MeController],
   providers: [RefreshTokenService, SessionsService],
 })

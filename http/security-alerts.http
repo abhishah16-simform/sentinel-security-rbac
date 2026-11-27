@@ -38,6 +38,7 @@ Content-Type: application/json
 ### sentinel_refresh cookie, then send the same (now used) cookie again: 401, the login is ended
 ### everywhere, and an alert is raised in this Tenant.
 POST {{baseUrl}}/v1/auth/refresh
+Origin: {{baseUrl}}
 Cookie: sentinel_refresh=paste-an-already-used-refresh-token
 
 ### Rule: denied Access Checks. With no Role in the Application this is denied; send it 50 times

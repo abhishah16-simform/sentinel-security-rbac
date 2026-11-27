@@ -68,6 +68,8 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 | `SMTP_USER` / `SMTP_PASSWORD` | none | SMTP credentials, if the server needs them |
 | `MAIL_FROM` | `Sentinel <no-reply@sentinel.local>` | Sender of Sentinel's emails |
 | `CORS_ALLOWED_ORIGINS` | none | Comma-separated origins allowed to call the API from a browser, such as an Application's login page. Temporary until Applications register their own origins (ticket 07) |
+| `NODE_ENV` | `development` | `production` turns on HSTS (one year, `includeSubDomains`) and the CSP's `upgrade-insecure-requests` |
+| `TRUST_PROXY` | `false` | Express `trust proxy`: `true`, a hop count such as `1`, or comma-separated proxy addresses or subnets. Set it behind the TLS proxy so `req.ip` and `req.secure` describe the client |
 
 ## Logging in and sessions
 
@@ -211,6 +213,15 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 - **Tenant Admin flag:** every `membership.admin_granted` and `membership.admin_revoked`, naming the member and the Tenant Admin who changed it. A Tenant Admin's Membership being removed or left (`membership.removed` or `membership.left` with `wasTenantAdmin: true`) also takes the flag away, so it raises one too (`membershipEnded` in the details).
 - Raw SQL that compares a `timestamp` column (stored as UTC) with a `Date` parameter must convert the parameter with `AT TIME ZONE 'UTC'`; otherwise Postgres shifts it by the session's `TimeZone` (see `utc()` in the rules).
 - `security_alerts` is Tenant-owned (RLS). Tenant Admins list alerts with `GET /v1/tenants/current/security-alerts` (newest first; filters `status` `open` or `acknowledged`, `rule` `repeated-failed-logins`, `refresh-token-reused`, `access-check-denials-spike` or `tenant-admin-changed`; paginated) and acknowledge one with `POST .../:alertId/acknowledge` (`409` if already acknowledged; writes `security_alert.acknowledged`). The console page is `/security-alerts.html`; [`http/security-alerts.http`](http/security-alerts.http) walks through it.
+
+## API security
+
+- `helmet` sets security headers on every response. The Content-Security-Policy allows scripts only from Sentinel's own files (`script-src 'self'`, no inline scripts or `on…` attributes), so every page loads its script from `public/*.js`. Framing is denied. HSTS is sent only when `NODE_ENV=production`; production expects TLS from a reverse proxy (`TRUST_PROXY`).
+- Endpoints that read the refresh cookie (`POST` and `DELETE /v1/auth/refresh`, `PUT /v1/auth/refresh/active-tenant`) use `CookieOriginGuard`: the `Origin` (or `Referer`) must be `APP_URL`, a `CORS_ALLOWED_ORIGINS` entry or a registered Application's allowed origin. Anything else, and a request with neither header, gets 403. This is CSRF defence on top of `SameSite`. Later cookie endpoints (the social login callback, the OAuth pages) use the same guard.
+- Every request gets an ID: an incoming `X-Request-Id` that is a UUID is kept, anything else is replaced. It comes back in the `X-Request-Id` header (exposed to CORS callers), is tagged onto log lines written during the request (`[request <id>]`), and is in every error body. `currentRequestId()` (`src/common/request-context.ts`) reads it anywhere in the request.
+- One global exception filter answers every error with `{ statusCode, message, requestId }`. Client errors keep their message; anything unexpected (a Prisma error, a bug) is logged with its stack and answered with a generic `500 Internal server error`, so database details, stack traces and file paths never reach the client. Request bodies that can't be parsed get a 400 (413 if too large) in the same shape.
+- Raw SQL uses only Prisma's tagged templates; ESLint forbids `$queryRawUnsafe` and `$executeRawUnsafe`.
+- [`http/security-hardening.http`](http/security-hardening.http) walks through it.
 
 ## Commands
 

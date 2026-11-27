@@ -13,6 +13,17 @@ export interface Env {
   MAIL_FROM: string;
   /** Origins allowed to call the API from a browser (CORS), with credentials. */
   CORS_ALLOWED_ORIGINS: readonly string[];
+  /** production turns on HSTS and upgrades insecure requests; anything else is development. */
+  NODE_ENV: string;
+  /**
+   * Express "trust proxy": false (the default, no proxy), true, a hop count, or a comma-separated
+   * list of proxy addresses or subnets. Set it behind the TLS proxy so req.ip and req.secure are right.
+   */
+  TRUST_PROXY: boolean | number | string;
+}
+
+export function isProduction(env: Pick<Env, 'NODE_ENV'>): boolean {
+  return env.NODE_ENV === 'production';
 }
 
 function requireString(config: Record<string, unknown>, key: string): string {
@@ -65,6 +76,14 @@ function parseOriginList(config: Record<string, unknown>, key: string): readonly
     .map((entry) => parseOrigin(key, entry));
 }
 
+function parseTrustProxy(config: Record<string, unknown>, key: string): boolean | number | string {
+  const raw = optionalString(config, key)?.trim();
+  if (raw === undefined || raw === 'false') return false;
+  if (raw === 'true') return true;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  return raw;
+}
+
 /** Validates process environment at startup; the app refuses to boot on bad config. */
 export function validateEnv(config: Record<string, unknown>): Env {
   const port = parsePort(config, 'PORT', 3000);
@@ -79,5 +98,7 @@ export function validateEnv(config: Record<string, unknown>): Env {
     SMTP_PASSWORD: optionalString(config, 'SMTP_PASSWORD'),
     MAIL_FROM: stringWithDefault(config, 'MAIL_FROM', 'Sentinel <no-reply@sentinel.local>'),
     CORS_ALLOWED_ORIGINS: parseOriginList(config, 'CORS_ALLOWED_ORIGINS'),
+    NODE_ENV: stringWithDefault(config, 'NODE_ENV', 'development'),
+    TRUST_PROXY: parseTrustProxy(config, 'TRUST_PROXY'),
   };
 }

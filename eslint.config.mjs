@@ -15,6 +15,17 @@ export default tseslint.config(
     },
   },
   {
+    files: ['**/*.ts'],
+    rules: {
+      // Raw SQL only through Prisma's tagged templates, which always send values as parameters.
+      'no-restricted-properties': [
+        'error',
+        { property: '$queryRawUnsafe', message: 'Use the $queryRaw tagged template, which parameterizes values.' },
+        { property: '$executeRawUnsafe', message: 'Use the $executeRaw tagged template, which parameterizes values.' },
+      ],
+    },
+  },
+  {
     files: ['**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
   },

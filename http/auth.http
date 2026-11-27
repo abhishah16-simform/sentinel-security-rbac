@@ -4,6 +4,9 @@
 # The refresh token travels in an HttpOnly cookie scoped to /v1/auth/refresh. If your client
 # doesn't keep Secure cookies over plain http://localhost, copy the sentinel_refresh value from
 # the login response's Set-Cookie header into @refreshToken and uncomment the Cookie headers.
+#
+# Endpoints that read the cookie refuse requests whose Origin (or Referer) isn't Sentinel or an
+# Application's allowed origin, and requests with neither (ticket 23), so they send Origin.
 
 @baseUrl = http://localhost:3000
 @email = alice@example.com
@@ -46,11 +49,17 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ### 5. Silent refresh. Each refresh token works once and is replaced by a new cookie.
 ###    Sending an already-used token again revokes every refresh token from that login.
 POST {{baseUrl}}/v1/auth/refresh
+Origin: {{baseUrl}}
 # Cookie: sentinel_refresh={{refreshToken}}
 
 ### 6. Log out on this device (revokes the refresh token in the cookie)
 DELETE {{baseUrl}}/v1/auth/refresh
+Origin: {{baseUrl}}
 # Cookie: sentinel_refresh={{refreshToken}}
+
+### 6a. Refused (403): another site's Origin, as a cross-site form or fetch would send
+POST {{baseUrl}}/v1/auth/refresh
+Origin: https://evil.example
 
 ### 7. Log out everywhere (revokes all of the User's refresh tokens)
 POST {{baseUrl}}/v1/auth/logout-all

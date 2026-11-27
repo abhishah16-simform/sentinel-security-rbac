@@ -21,6 +21,7 @@ Authorization: Bearer {{accessToken}}
 ### and a new refresh-token cookie in the same login.
 PUT {{baseUrl}}/v1/auth/refresh/active-tenant
 Content-Type: application/json
+Origin: {{baseUrl}}
 # Cookie: sentinel_refresh={{refreshToken}}
 
 { "tenantId": "{{tenantId}}" }
