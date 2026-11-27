@@ -31,6 +31,8 @@ Authorization: Bearer {{accessToken}}
 # SHA-256(prevHash + canonical JSON) where the canonical JSON has sorted keys, no whitespace, and
 # the fields id, tenantId, seq, eventType, actorUserId, targetType, targetId, applicationId,
 # payload (parsed) and createdAt (= occurredAt); empty cells are null. It must equal hash.
+# First remove one leading ' from any cell that has it: the export adds one to text starting with
+# = + - @ ' a tab or a carriage return, so spreadsheets don't run it as a formula.
 #
 # To see the integrity line say BROKEN, tamper with an entry as described in http/audit.http.
 # Members who aren't Tenant Admins get 403 from both endpoints.
