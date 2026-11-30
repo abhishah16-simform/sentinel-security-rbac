@@ -48,4 +48,10 @@ Authorization: Bearer {{tenantToken}}
 # GET /v1/platform/audit-events?eventType=user.mfa_enabled
 #
 # An @Auditable() route that succeeds without writing its entry logs, at ERROR level:
-#   [AuditLog] POST /v1/... (Controller.handler) succeeded without writing its declared <type> audit entry
+#   [AuditContext] POST /v1/... (Controller.handler) succeeded without writing its declared <type> audit entry
+#
+# Rollback check: the entry and the change share one transaction. To see it, add
+# `throw new Error('forced');` right after the recordDeclared call in TenancyService.createTenant,
+# rebuild and send the first request: it returns 500, and neither a Tenant with that name nor an
+# audit entry with that X-Request-Id exists (SELECT ... FROM audit_events WHERE "requestId" = ...).
+# Remove the throw afterwards.

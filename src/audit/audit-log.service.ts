@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ScopedTransaction, setTenantContext } from '../prisma/scoped-prisma';
 import { runSecurityAlertRules } from '../security-alerts/security-alert-rules';
-import { currentAuditContext } from './audit-context';
+import { type AuditRequestFields, currentAuditContext } from './audit-context';
 import type { AuditEventType } from './audit-event-types';
 import { entryHash, GENESIS_HASH, type HashedEntry, PLATFORM_CHAIN } from './audit-hash';
 
@@ -35,14 +35,8 @@ export interface DeclaredAuditEventInput {
   readonly payload?: AuditPayload;
 }
 
-interface RequestFields {
-  readonly requestId: string | null;
-  readonly ip: string | null;
-  readonly userAgent: string | null;
-}
-
 /** The request ID, IP and user agent of the request being handled; all null outside a request. */
-function requestFields(): RequestFields {
+function requestFields(): AuditRequestFields {
   const context = currentAuditContext();
   return { requestId: context?.requestId ?? null, ip: context?.ip ?? null, userAgent: context?.userAgent ?? null };
 }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { AuditRequestFields } from './audit-context';
 
 /** The previous hash of the first entry in every chain. */
 export const GENESIS_HASH = '0'.repeat(64);
@@ -6,8 +7,11 @@ export const GENESIS_HASH = '0'.repeat(64);
 /** The key of the platform chain's head row. Tenant chains use the Tenant's ID. */
 export const PLATFORM_CHAIN = 'platform';
 
-/** The fields of an entry that its hash covers. */
-export interface HashedEntry {
+/**
+ * The fields of an entry that its hash covers. The request fields are covered only when set, so
+ * entries written before they were recorded keep their hashes.
+ */
+export interface HashedEntry extends AuditRequestFields {
   readonly id: string;
   readonly tenantId: string | null;
   readonly seq: number;
@@ -18,10 +22,6 @@ export interface HashedEntry {
   readonly applicationId: string | null;
   readonly payload: unknown;
   readonly createdAt: Date;
-  /** The request that wrote the entry. Covered only when set, so older entries keep their hashes. */
-  readonly requestId: string | null;
-  readonly ip: string | null;
-  readonly userAgent: string | null;
 }
 
 /**

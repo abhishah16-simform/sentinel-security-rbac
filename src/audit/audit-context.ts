@@ -22,8 +22,7 @@ export class DeclaredAuditEvent {
 
   /** Marks the entry as written; throws if it already was, or was skipped. */
   claim(): void {
-    if (this.state !== 'pending') throw new Error(`The declared ${this.eventType} audit entry was already ${this.state}`);
-    this.state = 'written';
+    this.leavePending('written');
   }
 
   /** Undoes claim() when the write failed, so the request can't look audited. */
@@ -33,17 +32,30 @@ export class DeclaredAuditEvent {
 
   /** Marks the request as having changed nothing, so it has no entry to write. */
   skip(): void {
+    this.leavePending('skipped');
+  }
+
+  private leavePending(next: Exclude<DeclaredState, 'pending'>): void {
     if (this.state !== 'pending') throw new Error(`The declared ${this.eventType} audit entry was already ${this.state}`);
-    this.state = 'skipped';
+    this.state = next;
   }
 }
 
-/** Who made the request being handled and from where, for the Audit Log. */
-export interface AuditContext {
+/** Where an entry's request came from; every field is null outside a request. */
+export interface AuditRequestFields {
+  /**
+   * Lowercase, as requestIdMiddleware makes it: Postgres returns uuid columns in lowercase, so a
+   * mixed-case ID would read back differently from the text that was hashed.
+   */
   readonly requestId: string | null;
   /** req.ip, which respects the trust proxy setting. */
   readonly ip: string | null;
+  /** From auditUserAgent(). */
   readonly userAgent: string | null;
+}
+
+/** Who made the request being handled and from where, for the Audit Log. */
+export interface AuditContext extends AuditRequestFields {
   /** The User in the verified access token, or null when the route has none. */
   readonly actorUserId: string | null;
   /** The event an @Auditable() route declares, or null on other routes. */

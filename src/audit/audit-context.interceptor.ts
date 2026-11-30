@@ -16,7 +16,7 @@ import { Auditable } from './auditable';
  */
 @Injectable()
 export class AuditContextInterceptor implements NestInterceptor {
-  private readonly logger = new Logger('AuditLog');
+  private readonly logger = new Logger('AuditContext');
 
   constructor(private readonly reflector: Reflector) {}
 
