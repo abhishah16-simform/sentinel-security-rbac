@@ -18,6 +18,10 @@ export interface HashedEntry {
   readonly applicationId: string | null;
   readonly payload: unknown;
   readonly createdAt: Date;
+  /** The request that wrote the entry. Covered only when set, so older entries keep their hashes. */
+  readonly requestId: string | null;
+  readonly ip: string | null;
+  readonly userAgent: string | null;
 }
 
 /**
@@ -40,8 +44,19 @@ export function canonicalJson(value: unknown): string {
   throw new TypeError(`Audit entries cannot hold a value of type ${typeof value}`);
 }
 
-/** hash = SHA-256(prevHash || canonical JSON of the entry), in hex. */
+/**
+ * hash = SHA-256(prevHash || canonical JSON of the entry), in hex. The request fields (requestId,
+ * ip, userAgent) are left out of the JSON when null, so entries written before they existed hash
+ * exactly as they did then.
+ */
 export function entryHash(prevHash: string, entry: HashedEntry): string {
-  const canonical = canonicalJson({ ...entry, createdAt: entry.createdAt.toISOString() });
+  const { requestId, ip, userAgent, ...core } = entry;
+  const canonical = canonicalJson({
+    ...core,
+    createdAt: core.createdAt.toISOString(),
+    ...(requestId === null ? {} : { requestId }),
+    ...(ip === null ? {} : { ip }),
+    ...(userAgent === null ? {} : { userAgent }),
+  });
   return createHash('sha256').update(prevHash).update(canonical).digest('hex');
 }

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard, CurrentClaims } from '../access-token/access-token.guard';
 import type { AccessTokenClaims } from '../access-token/access-token.service';
+import { Auditable } from '../audit/auditable';
 import { MfaCodeDto } from '../identity/dto/email-code.dto';
 import { UpdateProfileDto } from '../identity/dto/update-profile.dto';
 import { IdentityService, type UserProfile } from '../identity/identity.service';
@@ -28,6 +29,7 @@ export class MeController {
   /** Switch email-code MFA on. Needs a verified email. */
   @Post('mfa')
   @HttpCode(HttpStatus.OK)
+  @Auditable('user.mfa_enabled')
   async enableMfa(@CurrentClaims() claims: AccessTokenClaims): Promise<UserProfile> {
     await this.mfa.enable(claims.sub);
     return this.identity.getProfile(claims.sub);
@@ -44,6 +46,7 @@ export class MeController {
   /** Switch MFA off with a current code from mfa/disable-code. */
   @Post('mfa/disable')
   @HttpCode(HttpStatus.OK)
+  @Auditable('user.mfa_disabled')
   async disableMfa(@CurrentClaims() claims: AccessTokenClaims, @Body() body: MfaCodeDto): Promise<UserProfile> {
     await this.mfa.disable(claims.sub, body.code);
     return this.identity.getProfile(claims.sub);

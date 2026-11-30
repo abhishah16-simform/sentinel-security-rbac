@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { AuditLog, userEvent } from '../audit/audit-log.service';
+import { AuditLog } from '../audit/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ScopedTransaction } from '../prisma/scoped-prisma';
 import { CODE_TTL_MS, EmailChallenges } from './email-challenges';
@@ -27,16 +27,22 @@ export class MfaService {
     private readonly audit: AuditLog,
   ) {}
 
-  /** Switches MFA on. Only Users with a verified email may, since the code goes to that address. */
+  /**
+   * Switches MFA on. Only Users with a verified email may, since the code goes to that address.
+   * Call only from a route declared @Auditable('user.mfa_enabled'), as the caller (userId).
+   */
   async enable(userId: string): Promise<void> {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.emailVerifiedAt === null) {
       throw new ForbiddenException('Verify your email address before turning on two-step verification.');
     }
-    if (user.mfaEnabledAt !== null) return;
+    if (user.mfaEnabledAt !== null) {
+      this.audit.skipDeclared();
+      return;
+    }
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({ where: { id: userId }, data: { mfaEnabledAt: new Date() } });
-      await this.audit.recordIn(tx, userEvent(userId, userId, 'user.mfa_enabled'));
+      await this.audit.recordDeclared(tx, { tenantId: null, target: { type: 'user', id: userId } });
     });
   }
 
@@ -47,14 +53,17 @@ export class MfaService {
     await this.challenges.sendCode(challenge);
   }
 
-  /** Switches MFA off, given a current code from sendDisableCode. */
+  /**
+   * Switches MFA off, given a current code from sendDisableCode.
+   * Call only from a route declared @Auditable('user.mfa_disabled'), as the caller (userId).
+   */
   async disable(userId: string, code: string): Promise<void> {
     await this.assertEnabled(userId);
     const challenge = await this.challenges.findOpen(userId, 'MFA_DISABLE');
     if (!challenge) throw new BadRequestException('Ask for a code first.');
     await this.challenges.verify(challenge, code, async (tx) => {
       await tx.user.update({ where: { id: userId }, data: { mfaEnabledAt: null } });
-      await this.audit.recordIn(tx, userEvent(userId, userId, 'user.mfa_disabled'));
+      await this.audit.recordDeclared(tx, { tenantId: null, target: { type: 'user', id: userId } });
     });
   }
 

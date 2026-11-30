@@ -53,6 +53,9 @@ const chainedEntrySelect = {
   createdAt: true,
   prevHash: true,
   hash: true,
+  requestId: true,
+  ip: true,
+  userAgent: true,
 } satisfies Prisma.AuditEventSelect;
 
 type ChainedEntryRow = Prisma.AuditEventGetPayload<{ select: typeof chainedEntrySelect }>;
@@ -96,6 +99,9 @@ function checkEntry(row: ChainedEntryRow, expectedSeq: number, expectedPrevHash:
     applicationId: row.applicationId,
     payload: row.payload,
     createdAt: row.createdAt,
+    requestId: row.requestId,
+    ip: row.ip,
+    userAgent: row.userAgent,
   };
   if (hash !== entryHash(prevHash, hashed)) {
     return {

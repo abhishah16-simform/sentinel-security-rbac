@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { type ScopedTransaction, setTenantContext } from '../prisma/scoped-prisma';
 import { runSecurityAlertRules } from '../security-alerts/security-alert-rules';
+import { currentAuditContext } from './audit-context';
 import type { AuditEventType } from './audit-event-types';
 import { entryHash, GENESIS_HASH, type HashedEntry, PLATFORM_CHAIN } from './audit-hash';
 
@@ -23,6 +24,27 @@ export interface AuditEventInput {
   readonly target?: AuditTarget;
   readonly applicationId?: string;
   readonly payload?: AuditPayload;
+}
+
+/** The entry for an @Auditable() route's declared event; the event type and actor come from the request. */
+export interface DeclaredAuditEventInput {
+  /** The Tenant whose chain the entry joins, or null for the platform chain. */
+  readonly tenantId: string | null;
+  readonly target?: AuditTarget;
+  readonly applicationId?: string;
+  readonly payload?: AuditPayload;
+}
+
+interface RequestFields {
+  readonly requestId: string | null;
+  readonly ip: string | null;
+  readonly userAgent: string | null;
+}
+
+/** The request ID, IP and user agent of the request being handled; all null outside a request. */
+function requestFields(): RequestFields {
+  const context = currentAuditContext();
+  return { requestId: context?.requestId ?? null, ip: context?.ip ?? null, userAgent: context?.userAgent ?? null };
 }
 
 /**
@@ -52,6 +74,7 @@ interface TenantSetting {
  * Tenant's, or the platform chain when they have no Tenant. Writes to one chain are serialized by
  * locking its head row until the transaction ends. Access Checks are written unchained.
  * Every entry is then run through the Security Alert rules in the same transaction.
+ * Entries written during a request carry its request ID, client IP and user agent.
  */
 @Injectable()
 export class AuditLog {
@@ -91,6 +114,7 @@ export class AuditLog {
       applicationId: event.applicationId ?? null,
       payload: event.payload ?? {},
       createdAt: new Date(),
+      ...requestFields(),
     };
     const hash = entryHash(head.hash, entry);
     await tx.auditEvent.create({ data: { ...entry, payload: event.payload ?? {}, prevHash: head.hash, hash } });
@@ -98,6 +122,34 @@ export class AuditLog {
     await runSecurityAlertRules(tx, { ...entry, eventType: event.eventType, payload: event.payload ?? {} });
 
     await setTenantContext(tx, previous?.value ?? '');
+  }
+
+  /**
+   * Writes the event the current @Auditable() route declares, inside the caller's transaction (see
+   * recordIn), with the event type and actor taken from the request's audit context. Throws when
+   * called outside an @Auditable() route, or a second time in one request.
+   */
+  async recordDeclared(tx: ScopedTransaction, input: DeclaredAuditEventInput): Promise<void> {
+    const context = currentAuditContext();
+    const declared = context?.declared;
+    if (!context || !declared) throw new Error('AuditLog.recordDeclared can only be called from an @Auditable() route');
+    declared.claim();
+    try {
+      await this.recordIn(tx, { ...input, eventType: declared.eventType, actorUserId: context.actorUserId });
+    } catch (error) {
+      declared.release();
+      throw error;
+    }
+  }
+
+  /**
+   * Tells the current @Auditable() route's check that this request changed nothing (such as turning
+   * on MFA that was already on), so it has no entry to write. Throws outside an @Auditable() route.
+   */
+  skipDeclared(): void {
+    const declared = currentAuditContext()?.declared;
+    if (!declared) throw new Error('AuditLog.skipDeclared can only be called from an @Auditable() route');
+    declared.skip();
   }
 
   /**
@@ -115,6 +167,7 @@ export class AuditLog {
         targetId: event.target?.id ?? null,
         applicationId: event.applicationId ?? null,
         payload: event.payload ?? {},
+        ...requestFields(),
       },
     });
     await runSecurityAlertRules(tx, { ...written, eventType: event.eventType, payload: event.payload ?? {} });

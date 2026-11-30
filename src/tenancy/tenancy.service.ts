@@ -43,7 +43,10 @@ export class TenancyService {
     private readonly audit: AuditLog,
   ) {}
 
-  /** Creates a Tenant and makes the creator its first Tenant Admin. Only verified Users may. */
+  /**
+   * Creates a Tenant and makes the creator its first Tenant Admin. Only verified Users may.
+   * Call only from a route declared @Auditable('tenant.created').
+   */
   async createTenant(userId: string, name: string): Promise<TenantMembership> {
     const user = await this.identity.getProfile(userId);
     if (!user.emailVerified) {
@@ -62,10 +65,9 @@ export class TenancyService {
         data: { tenantId: tenant.id, userId, isTenantAdmin: true },
         include: { tenant: true },
       });
-      await this.audit.recordIn(tx, {
+      // tenant.created, declared on the route: the actor is the caller, who is userId.
+      await this.audit.recordDeclared(tx, {
         tenantId: tenant.id,
-        eventType: 'tenant.created',
-        actorUserId: userId,
         target: { type: 'tenant', id: tenant.id },
         payload: { name: tenant.name, membershipId: created.id },
       });

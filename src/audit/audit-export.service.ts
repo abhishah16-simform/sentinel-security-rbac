@@ -32,6 +32,9 @@ const COLUMNS = [
   'targetEmail',
   'applicationId', // hashed
   'payload', // hashed, as canonical JSON
+  'requestId', // hashed when set
+  'ip', // hashed when set
+  'userAgent', // hashed when set
   'prevHash',
   'hash',
 ] as const;
@@ -77,7 +80,7 @@ function preamble(tenantId: string, from: Date, to: Date, entryCount: number, re
       ? `First broken link: entry ${broken.seq} (${broken.problem}): ${broken.detail}`
       : 'First broken link: none',
     'Entries without seq are Access Checks, which are not chained.',
-    "hash = SHA-256(prevHash || canonical JSON of the hashed fields: id tenantId seq eventType actorUserId targetType targetId applicationId payload createdAt=occurredAt)",
+    "hash = SHA-256(prevHash || canonical JSON of the hashed fields: id tenantId seq eventType actorUserId targetType targetId applicationId payload createdAt=occurredAt, plus requestId ip userAgent only when they are not empty)",
     "Text cells starting with = + - @ ' a tab or a carriage return get one extra leading ' so spreadsheets don't run them as formulas: remove it to get the stored value",
     'actorEmail and targetEmail are looked up at export time; all other columns are as stored',
   ];
@@ -180,6 +183,9 @@ export class AuditExport {
           event.targetType === 'user' ? emailOf(event.targetId, profiles) : null,
           event.applicationId,
           canonicalJson(event.payload),
+          event.requestId,
+          event.ip,
+          event.userAgent,
           event.prevHash,
           event.hash,
         ]),

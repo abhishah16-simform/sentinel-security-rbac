@@ -27,6 +27,10 @@ export interface AuditEventView {
   readonly payload: Prisma.JsonValue;
   /** Position in the hash chain, or null for entries that aren't chained. */
   readonly seq: number | null;
+  /** The request that wrote the entry; null outside a request and on entries from before ticket 30. */
+  readonly requestId: string | null;
+  readonly ip: string | null;
+  readonly userAgent: string | null;
 }
 
 export interface AuditEventPage {
@@ -146,6 +150,9 @@ export class AuditQuery {
       applicationId: event.applicationId,
       payload: event.payload,
       seq: event.seq,
+      requestId: event.requestId,
+      ip: event.ip,
+      userAgent: event.userAgent,
     }));
   }
 }

@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard, CurrentClaims } from '../access-token/access-token.guard';
 import type { AccessTokenClaims } from '../access-token/access-token.service';
+import { Auditable } from '../audit/auditable';
 import { ActiveTenant, ActiveTenantGuard } from './active-tenant.guard';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { MembershipsService } from './memberships.service';
@@ -20,6 +21,7 @@ export class TenancyController {
 
   /** Create a Tenant; the caller becomes its first Tenant Admin. */
   @Post()
+  @Auditable('tenant.created')
   create(@CurrentClaims() claims: AccessTokenClaims, @Body() body: CreateTenantDto): Promise<TenantMembership> {
     return this.tenancy.createTenant(claims.sub, body.name);
   }

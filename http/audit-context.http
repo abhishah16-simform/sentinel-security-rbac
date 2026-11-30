@@ -1,0 +1,51 @@
+# Declared audit events and request context (ticket 30). Log in with http/auth.http first.
+# Every entry written during a request records its request ID, client IP and user agent; the
+# routes below are declared with @Auditable() and write their entry with AuditLog.recordDeclared.
+
+@baseUrl = http://localhost:9800
+@accessToken = paste-access-token
+@tenantToken = paste-tenant-admin-access-token-with-the-new-tenant-active
+@code = paste-6-digit-code-from-mailpit
+
+### tenant.created (declared). The X-Request-Id and User-Agent you send are what the entry shows;
+### a user agent over 512 characters is cut, and a non-UUID request ID is replaced by a new one.
+POST {{baseUrl}}/v1/tenants
+Authorization: Bearer {{accessToken}}
+X-Request-Id: 11111111-2222-4333-8444-555555555555
+User-Agent: audit-context-demo/1.0
+Content-Type: application/json
+
+{ "name": "Audit Context Demo" }
+
+### user.mfa_enabled (declared). Sending it again while MFA is on changes nothing and writes nothing.
+POST {{baseUrl}}/v1/me/mfa
+Authorization: Bearer {{accessToken}}
+
+### Email the code that confirms switching MFA off (Mailpit: http://localhost:8025)
+POST {{baseUrl}}/v1/me/mfa/disable-code
+Authorization: Bearer {{accessToken}}
+
+### user.mfa_disabled (declared). A wrong code fails and writes no user.mfa_disabled entry.
+POST {{baseUrl}}/v1/me/mfa/disable
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "code": "{{code}}" }
+
+### Make the new Tenant active (http/tenants.http), then see requestId, ip and userAgent on its entries
+GET {{baseUrl}}/v1/audit-events?limit=5
+Authorization: Bearer {{tenantToken}}
+
+### The chain still verifies: entries from before ticket 30 have no request fields and hash as before
+GET {{baseUrl}}/v1/audit-events/integrity
+Authorization: Bearer {{tenantToken}}
+
+### The CSV export has requestId, ip and userAgent columns
+GET {{baseUrl}}/v1/audit-events/export?from=2026-01-01T00:00:00Z&to=2030-01-01T00:00:00Z
+Authorization: Bearer {{tenantToken}}
+
+# The MFA entries are on the platform chain: as a Platform Admin,
+# GET /v1/platform/audit-events?eventType=user.mfa_enabled
+#
+# An @Auditable() route that succeeds without writing its entry logs, at ERROR level:
+#   [AuditLog] POST /v1/... (Controller.handler) succeeded without writing its declared <type> audit entry

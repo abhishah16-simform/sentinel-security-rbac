@@ -87,6 +87,32 @@
     return span;
   }
 
+  // Where the change came from: IP, user agent and request ID. Empty for Scheduler entries and
+  // entries written before requests were recorded.
+  function requestMeta(event) {
+    if (!event.requestId && !event.ip && !event.userAgent) return '–';
+    const box = document.createElement('span');
+    box.className = 'request-meta';
+    const ip = document.createElement('span');
+    ip.textContent = event.ip || 'Unknown IP';
+    box.append(ip);
+    if (event.userAgent) {
+      const agent = document.createElement('small');
+      agent.className = 'user-agent';
+      agent.textContent = event.userAgent;
+      agent.title = event.userAgent;
+      box.append(agent);
+    }
+    if (event.requestId) {
+      const id = document.createElement('small');
+      id.className = 'mono';
+      id.textContent = 'request ' + event.requestId.slice(0, 8);
+      id.title = 'Request ID ' + event.requestId;
+      box.append(id);
+    }
+    return box;
+  }
+
   function eventRow(event) {
     const tr = document.createElement('tr');
     const time = document.createElement('time');
@@ -105,6 +131,7 @@
       cell(event.actor ? userButton(event.actor) : 'Unknown'),
       cell(targetContent(event.target)),
       cell(details(event)),
+      cell(requestMeta(event)),
       cell(event.seq === null ? '–' : String(event.seq), 'num'),
     );
     return tr;

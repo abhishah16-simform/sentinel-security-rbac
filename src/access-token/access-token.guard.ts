@@ -25,6 +25,12 @@ export class AccessTokenGuard implements CanActivate {
   }
 }
 
+/** The verified access token claims of a request, or undefined when AccessTokenGuard didn't run on it. */
+export function verifiedClaimsOf(req: Request): AccessTokenClaims | undefined {
+  const authenticated: AuthenticatedRequest = req;
+  return authenticated.accessToken;
+}
+
 /** The verified access token claims of the current request. Only valid after AccessTokenGuard has run. */
 export function currentClaimsOf(context: ExecutionContext): AccessTokenClaims {
   const claims = context.switchToHttp().getRequest<AuthenticatedRequest>().accessToken;

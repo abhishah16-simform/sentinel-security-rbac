@@ -610,6 +610,13 @@ model AuditEvent {
   seq           Int?
   prevHash      String?
   hash          String?
+  /// The request that wrote the entry: its X-Request-Id, client IP and user agent (cut to 512
+  /// characters). All three are null for entries written outside a request (the Scheduler,
+  /// startup) and for entries written before they were recorded. A chained entry's hash covers
+  /// each one only when it is set.
+  requestId     String?  @db.Uuid
+  ip            String?
+  userAgent     String?  @db.VarChar(512)
 
   tenant         Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   securityAlerts SecurityAlert[]
