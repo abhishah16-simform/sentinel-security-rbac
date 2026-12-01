@@ -59,7 +59,13 @@ async function withRefreshCookie(
   }
 }
 
+/**
+ * Login, MFA and password reset count per client IP (auth). The endpoints for an existing session
+ * (refresh cookie, logout everywhere) are console traffic instead, so a new route here defaults to
+ * the stricter limit.
+ */
 @Controller('auth')
+@RateLimit('auth')
 export class SessionsController {
   constructor(
     private readonly sessions: SessionsService,
@@ -69,7 +75,6 @@ export class SessionsController {
 
   /** Email and password. Returns tokens, or with MFA on, an mfaToken while a code is emailed. */
   @Post('login')
-  @RateLimit('auth')
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() body: LoginDto,
@@ -82,14 +87,12 @@ export class SessionsController {
 
   /** The second step of an MFA login: the 6-digit code from the email. */
   @Post('login/mfa')
-  @RateLimit('auth')
   @HttpCode(HttpStatus.OK)
   async loginMfa(@Body() body: LoginMfaDto, @Res({ passthrough: true }) res: Response): Promise<AccessTokenResponse> {
     return respondWithTokens(res, await this.sessions.completeMfaLogin(body.mfaToken, body.code));
   }
 
   @Post('login/mfa/resend')
-  @RateLimit('auth')
   @HttpCode(HttpStatus.ACCEPTED)
   async resendMfaCode(@Body() body: ResendMfaCodeDto): Promise<MessageResponse> {
     await this.mfa.resendLoginCode(body.mfaToken);
@@ -98,7 +101,6 @@ export class SessionsController {
 
   /** Step 1 of a password reset: email a reset link. Same answer whether or not the email has an account. */
   @Post('password-reset')
-  @RateLimit('auth')
   @HttpCode(HttpStatus.ACCEPTED)
   requestPasswordReset(@Body() body: RequestPasswordResetDto): MessageResponse {
     this.passwordReset.requestInBackground(body.email);
@@ -107,7 +109,6 @@ export class SessionsController {
 
   /** Step 2: from the page the link opens, email a fresh code. */
   @Post('password-reset/code')
-  @RateLimit('auth')
   @HttpCode(HttpStatus.ACCEPTED)
   async sendPasswordResetCode(@Body() body: PasswordResetCodeDto): Promise<MessageResponse> {
     await this.passwordReset.sendCode(body.token);
@@ -116,7 +117,6 @@ export class SessionsController {
 
   /** Step 3: the link's token, the code and the new password. Logs the User out everywhere. */
   @Post('password-reset/complete')
-  @RateLimit('auth')
   @HttpCode(HttpStatus.OK)
   async completePasswordReset(@Body() body: CompletePasswordResetDto): Promise<MessageResponse> {
     await this.sessions.resetPassword(body.token, body.code, body.password);
@@ -125,6 +125,7 @@ export class SessionsController {
 
   /** Silent refresh: swaps the refresh-token cookie for a new one and a new access token. */
   @Post('refresh')
+  @RateLimit('console')
   @HttpCode(HttpStatus.OK)
   @UseGuards(CookieOriginGuard)
   refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<AccessTokenResponse> {
@@ -136,6 +137,7 @@ export class SessionsController {
    * cookie: the login's chain moves to the new Tenant and a new token pair is issued in it.
    */
   @Put('refresh/active-tenant')
+  @RateLimit('console')
   @HttpCode(HttpStatus.OK)
   @UseGuards(CookieOriginGuard)
   switchTenant(
@@ -148,6 +150,7 @@ export class SessionsController {
 
   /** Log out: revokes the refresh token in the cookie (and the rest of its login's chain). */
   @Delete('refresh')
+  @RateLimit('console')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(CookieOriginGuard)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
@@ -158,6 +161,7 @@ export class SessionsController {
 
   /** Log out everywhere: revokes every refresh token the User holds. */
   @Post('logout-all')
+  @RateLimit('console')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(AccessTokenGuard)
   async logoutEverywhere(@CurrentClaims() claims: AccessTokenClaims, @Res({ passthrough: true }) res: Response): Promise<void> {

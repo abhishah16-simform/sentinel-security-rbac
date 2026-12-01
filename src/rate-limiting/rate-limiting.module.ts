@@ -5,8 +5,8 @@ import { ThrottlerModule, type ThrottlerModuleOptions } from '@nestjs/throttler'
 import { AccessTokenModule } from '../access-token/access-token.module';
 import { ApplicationsModule } from '../applications/applications.module';
 import type { Env } from '../config/env';
-import { rateLimitCategoryOf } from './rate-limit.decorator';
 import { RateLimitCounters } from './rate-limit-counters';
+import { rateLimitCategoryOf } from './rate-limit.decorator';
 import { RateLimitGuard } from './rate-limit.guard';
 
 /**

@@ -17,10 +17,10 @@ import {
 import type { Request } from 'express';
 import { bearerToken } from '../access-token/access-token.guard';
 import { AccessTokenService } from '../access-token/access-token.service';
-import { authenticateClient } from '../applications/client-credentials.guard';
 import { ApplicationsService } from '../applications/applications.service';
-import { rateLimitCategoryOf } from './rate-limit.decorator';
+import { authenticateClient } from '../applications/client-credentials.guard';
 import { RateLimitCounters } from './rate-limit-counters';
+import { rateLimitCategoryOf } from './rate-limit.decorator';
 
 /**
  * The global rate limiter. It runs before the routes' own guards, so it identifies the caller

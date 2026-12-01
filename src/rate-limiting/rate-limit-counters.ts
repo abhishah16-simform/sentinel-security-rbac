@@ -39,9 +39,8 @@ export class RateLimitCounters implements ThrottlerStorage {
     return { totalHits, timeToExpire: secondsLeft, isBlocked, timeToBlockExpire: isBlocked ? secondsLeft : 0 };
   }
 
-  /** Deletes counters whose window has ended. Run by the Scheduler. */
-  async deleteExpired(): Promise<number> {
-    const { count } = await this.prisma.rateLimitCounter.deleteMany({ where: { expiresAt: { lt: new Date() } } });
-    return count;
+  /** Deletes counters whose window has ended. Run by the Scheduler; not logged, as it runs every minute. */
+  async deleteExpired(): Promise<void> {
+    await this.prisma.rateLimitCounter.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   }
 }

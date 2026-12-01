@@ -35,9 +35,7 @@ export class SchedulerService {
         const closed = await this.reviews.closeAllDue();
         if (closed > 0) this.logger.log(`Closed ${closed} Access Review(s) past their due date`);
       });
-      await this.run('Deleting ended rate limit windows', async () => {
-        await this.rateLimitCounters.deleteExpired();
-      });
+      await this.run('Deleting ended rate limit windows', () => this.rateLimitCounters.deleteExpired());
     } finally {
       this.running = false;
     }
