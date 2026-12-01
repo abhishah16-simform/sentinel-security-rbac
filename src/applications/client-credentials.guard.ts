@@ -9,7 +9,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { bearerToken } from '../access-token/access-token.guard';
-import { AccessTokenService, type ClientTokenClaims } from '../access-token/access-token.service';
+import { AccessTokenService, type ApplicationTokenClaims } from '../access-token/access-token.service';
 import type { ApplicationScope } from '../access-token/scopes';
 import { type ApplicationSummary, ApplicationsService } from './applications.service';
 
@@ -31,7 +31,10 @@ export type ClientAuthentication =
   | { readonly method: 'basic'; readonly application: ApplicationSummary }
   | { readonly method: 'bearer'; readonly application: ApplicationSummary; readonly scopes: readonly string[] };
 
-const INVALID_CLIENT = 'Invalid client credentials';
+export const INVALID_CLIENT = 'Invalid client credentials';
+
+/** The HTTP Basic challenge sent with every refusal of client credentials. */
+export const BASIC_CHALLENGE = 'Basic realm="sentinel", charset="UTF-8"';
 
 /** Longer than any client ID or secret Sentinel issues; anything bigger isn't worth hashing. */
 const MAX_CREDENTIAL_LENGTH = 256;
@@ -69,9 +72,9 @@ async function authenticateBearer(
   applications: ApplicationsService,
   accessTokens: AccessTokenService,
 ): Promise<ClientAuthentication | null> {
-  let claims: ClientTokenClaims;
+  let claims: ApplicationTokenClaims;
   try {
-    claims = await accessTokens.verifyClientToken(token);
+    claims = await accessTokens.verifyApplicationToken(token);
   } catch (error: unknown) {
     if (error instanceof UnauthorizedException) return null;
     throw error;
@@ -136,7 +139,7 @@ export class ClientCredentialsGuard implements CanActivate {
     const authenticated = await authenticateClient(req, this.applications, this.accessTokens);
 
     if (!authenticated || (authenticated.method === 'bearer' && scope === undefined)) {
-      const challenges = ['Basic realm="sentinel", charset="UTF-8"'];
+      const challenges = [BASIC_CHALLENGE];
       if (scope !== undefined) {
         challenges.push(`Bearer realm="sentinel"${bearer ? ', error="invalid_token"' : ''}, scope="${scope}"`);
       }

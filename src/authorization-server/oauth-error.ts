@@ -1,5 +1,7 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
 import type { Response } from 'express';
+import type { ApplicationSummary } from '../applications/applications.service';
+import { BASIC_CHALLENGE } from '../applications/client-credentials.guard';
 import { AllExceptionsFilter } from '../common/all-exceptions.filter';
 
 /** The RFC 6749 section 5.2 error codes the token endpoint answers with. */
@@ -17,11 +19,18 @@ export interface OAuthErrorBody {
   readonly error_description: string;
 }
 
+/** How far a refused request got: the client ID it named, and the Application once that is known. */
+export interface RefusedClient {
+  readonly clientId?: string;
+  readonly application?: ApplicationSummary;
+}
+
 /** A token endpoint refusal, answered as { error, error_description }. */
 export class OAuthError extends HttpException {
   constructor(
     readonly code: OAuthErrorCode,
     readonly description: string,
+    readonly client: RefusedClient = {},
   ) {
     // invalid_client is 401 with a challenge (section 5.2); every other refusal is 400.
     super(description, code === 'invalid_client' ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST);
@@ -51,7 +60,7 @@ export class OAuthErrorFilter implements ExceptionFilter {
       return;
     }
     if (res.headersSent) return;
-    if (exception.code === 'invalid_client') res.setHeader('WWW-Authenticate', 'Basic realm="sentinel", charset="UTF-8"');
+    if (exception.code === 'invalid_client') res.setHeader('WWW-Authenticate', BASIC_CHALLENGE);
     res.status(exception.getStatus()).json(exception.body);
   }
 }

@@ -252,13 +252,13 @@ model Invitation {
 // applications module, which never sets a Tenant context.
 // ---------------------------------------------------------------------------
 
-/// An outside system that relies on Sentinel to log its users in and to make access decisions.
 /// Whether an Application can keep a secret (OAuth 2.0 client types, RFC 6749 section 2.1).
 enum ClientType {
   confidential
   public
 }
 
+/// An outside system that relies on Sentinel to log its users in and to make access decisions.
 model Application {
   id               String   @id @default(uuid()) @db.Uuid
   name             String

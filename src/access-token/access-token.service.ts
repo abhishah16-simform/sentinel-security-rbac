@@ -24,8 +24,8 @@ export interface AccessTokenClaims {
 
 export type AccessTokenSubject = Pick<AccessTokenClaims, 'sub' | 'tid' | 'mid' | 'pa'>;
 
-/** The verified contents of an Application's own token, from the Client Credentials grant. */
-export interface ClientTokenClaims {
+/** The verified contents of an Application token: the Application's own, from the Client Credentials grant. */
+export interface ApplicationTokenClaims {
   /** The Application's client ID */
   readonly sub: string;
   readonly scopes: readonly string[];
@@ -34,8 +34,8 @@ export interface ClientTokenClaims {
   readonly exp: number;
 }
 
-/** A newly issued Client Credentials token. */
-export interface IssuedClientToken {
+/** A newly issued Application token. */
+export interface IssuedApplicationToken {
   readonly token: string;
   readonly jti: string;
 }
@@ -66,7 +66,7 @@ function toClaims(payload: JWTPayload): AccessTokenClaims {
   return { sub, jti, iat, exp, pa, tid: optionalStringClaim(payload, 'tid'), mid: optionalStringClaim(payload, 'mid') };
 }
 
-function toClientClaims(payload: JWTPayload): ClientTokenClaims {
+function toApplicationClaims(payload: JWTPayload): ApplicationTokenClaims {
   const { sub, jti, iat, exp, scope } = payload;
   if (
     typeof sub !== 'string' ||
@@ -108,7 +108,7 @@ export class AccessTokenService {
   }
 
   /** An Application's own token (Client Credentials): no User, no Tenant and no Membership. */
-  async issueClientToken(clientId: string, scopes: readonly string[]): Promise<IssuedClientToken> {
+  async issueApplicationToken(clientId: string, scopes: readonly string[]): Promise<IssuedApplicationToken> {
     const jti = randomUUID();
     const token = await this.sign({ client_id: clientId, scope: scopes.join(' ') }, clientId, jti);
     return { token, jti };
@@ -123,8 +123,8 @@ export class AccessTokenService {
   }
 
   /** The claims of an Application's own token (Client Credentials). Throws 401 for anything else. */
-  async verifyClientToken(token: string): Promise<ClientTokenClaims> {
-    return toClientClaims(await this.verifiedPayload(token, [this.issuer]));
+  async verifyApplicationToken(token: string): Promise<ApplicationTokenClaims> {
+    return toApplicationClaims(await this.verifiedPayload(token, [this.issuer]));
   }
 
   private async sign(claims: JWTPayload, subject: string, jti: string): Promise<string> {
