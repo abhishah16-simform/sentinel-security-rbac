@@ -28,6 +28,7 @@
     tr.append(
       cell(link),
       cell(application.clientId, 'mono'),
+      cell(application.clientType === 'public' ? 'Public' : 'Confidential'),
       cell(application.allowedOrigins.join(', ') || '–'),
       cell(new Date(application.createdAt).toLocaleDateString(), 'nowrap'),
     );
@@ -57,6 +58,7 @@
   });
 
   const form = document.getElementById('register-form');
+  ScopePicker.render(document.getElementById('register-scopes'), []);
   handleForm(form, message, async function (data) {
     const origins = String(data.get('allowedOrigins') || '')
       .split(/\s+/)
@@ -67,10 +69,19 @@
     const issued = await Sentinel.api('/v1/platform/applications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: data.get('name'), allowedOrigins: origins }),
+      body: JSON.stringify({
+        name: data.get('name'),
+        allowedOrigins: origins,
+        clientType: data.get('clientType'),
+        allowedScopes: ScopePicker.selected(data),
+      }),
     });
     form.reset();
-    SecretReveal.show(document.getElementById('secret-box'), issued.application.clientId, issued.clientSecret);
+    if (issued.clientSecret) {
+      SecretReveal.show(document.getElementById('secret-box'), issued.application.clientId, issued.clientSecret);
+    } else {
+      document.getElementById('secret-box').hidden = true;
+    }
     showMessage(message, issued.application.name + ' registered.', 'success');
     show(await Sentinel.api('/v1/platform/applications'), false);
   });

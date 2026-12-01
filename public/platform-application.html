@@ -57,9 +57,34 @@
               <div id="secret-box" class="secret-box" hidden aria-live="polite"></div>
               <ul class="status">
                 <li><span>Client ID</span><span class="mono" id="client-id"></span></li>
+                <li><span>Client type</span><span id="client-type"></span></li>
                 <li><span>Allowed origins</span><span id="origins"></span></li>
                 <li><span>Registered</span><span id="registered"></span></li>
               </ul>
+            </section>
+
+            <section class="card" aria-labelledby="tokens-title">
+              <div class="card-header">
+                <div>
+                  <h2 id="tokens-title">Tokens</h2>
+                  <p>How the Application may get tokens. A confidential client with access-check or resources:write can get its own 10-minute token at <span class="mono">POST /v1/oauth/token</span>.</p>
+                </div>
+              </div>
+              <form id="tokens-form" class="inline-form form">
+                <label>
+                  Client type
+                  <select name="clientType" id="tokens-client-type">
+                    <option value="confidential">Confidential: runs on a server and keeps a secret</option>
+                    <option value="public">Public: runs in a browser or on a device, no secret</option>
+                  </select>
+                  <span class="hint">Making it public removes its secret: the secret and its tokens stop working at once.</span>
+                </label>
+                <fieldset class="checks">
+                  <legend>Allowed Scopes</legend>
+                  <div class="check-list" id="tokens-scopes"></div>
+                </fieldset>
+                <div class="actions"><button type="submit"><i data-icon="check"></i>Save</button></div>
+              </form>
             </section>
 
             <section class="card" aria-labelledby="schema-title">
@@ -135,6 +160,7 @@
     <script src="/session.js"></script>
     <script src="/shell.js"></script>
     <script src="/secret.js"></script>
+    <script src="/scopes.js"></script>
     <script src="/permissions.js"></script>
     <script src="/platform-application.js"></script>
   </body>

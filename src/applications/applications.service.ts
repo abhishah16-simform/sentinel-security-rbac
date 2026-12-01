@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { ClientType, Prisma } from '@prisma/client';
+import { SCOPES } from '../access-token/scopes';
 import type { AuditEventType } from '../audit/audit-event-types';
 import { AuditLog, type AuditPayload } from '../audit/audit-log.service';
 import { generateOpaqueToken, hashOpaqueToken } from '../common/opaque-token';
@@ -15,8 +16,11 @@ export interface ApplicationSummary {
   readonly id: string;
   readonly name: string;
   readonly clientId: string;
+  readonly clientType: ClientType;
   readonly allowedOrigins: readonly string[];
-  readonly secretIssuedAt: Date;
+  readonly allowedScopes: readonly string[];
+  /** When the current secret was issued; null when the Application has no secret. */
+  readonly secretIssuedAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -46,9 +50,23 @@ export interface IssuedSecret {
   readonly clientSecret: string;
 }
 
+/** A newly registered Application, with its client secret (null for a public client). */
+export interface RegisteredApplication {
+  readonly application: ApplicationDetail;
+  readonly clientSecret: string | null;
+}
+
 export interface RegisterApplicationInput {
   readonly name: string;
   readonly allowedOrigins: readonly string[];
+  readonly clientType?: ClientType;
+  readonly allowedScopes?: readonly string[];
+}
+
+/** A Platform Admin's change to how an Application may get tokens. Omitted fields stay as they are. */
+export interface UpdateApplicationInput {
+  readonly clientType?: ClientType;
+  readonly allowedScopes?: readonly string[];
 }
 
 const WITH_SCHEMA = {
@@ -63,7 +81,9 @@ function toSummary(application: ApplicationRow): ApplicationSummary {
     id: application.id,
     name: application.name,
     clientId: application.clientId,
+    clientType: application.clientType,
     allowedOrigins: application.allowedOrigins,
+    allowedScopes: application.allowedScopes,
     secretIssuedAt: application.secretIssuedAt,
     createdAt: application.createdAt,
   };
@@ -106,6 +126,15 @@ export function normalizeOrigin(raw: string): string {
   return url.origin;
 }
 
+/** The Scopes without repeats, in the order SCOPES lists them. Throws 400 for an unknown Scope. */
+function normalizeScopes(scopes: readonly string[]): string[] {
+  const unknown = scopes.filter((scope) => !SCOPES.includes(scope));
+  if (unknown.length > 0) {
+    throw new BadRequestException(`Unknown Scope ${unknown.map((scope) => `"${scope}"`).join(', ')}; Scopes are ${SCOPES.join(', ')}`);
+  }
+  return SCOPES.filter((scope) => scopes.includes(scope));
+}
+
 function generateClientId(): string {
   return `app_${randomBytes(12).toString('hex')}`;
 }
@@ -141,15 +170,22 @@ export class ApplicationsService {
   }
 
   /**
-   * The Application these client credentials belong to, or null if the client ID is unknown or the
-   * secret isn't its current one. Hashes are compared in constant time.
+   * The Application these client credentials belong to, or null if the client ID is unknown, the
+   * Application has no secret (a public client) or the secret isn't its current one. Hashes are
+   * compared in constant time.
    */
   async verifyClient(clientId: string, clientSecret: string): Promise<ApplicationSummary | null> {
     const application = await this.prisma.application.findUnique({ where: { clientId } });
     const presented = Buffer.from(hashOpaqueToken(clientSecret), 'hex');
     const stored = Buffer.from(application?.clientSecretHash ?? hashOpaqueToken(''), 'hex');
     const matches = presented.length === stored.length && timingSafeEqual(presented, stored);
-    return application && matches ? toSummary(application) : null;
+    return application?.clientSecretHash && matches ? toSummary(application) : null;
+  }
+
+  /** The Application with this client ID, or null. Client IDs are public, so this proves nothing. */
+  async findByClientId(clientId: string): Promise<ApplicationSummary | null> {
+    const application = await this.prisma.application.findUnique({ where: { clientId } });
+    return application ? toSummary(application) : null;
   }
 
   /** Newest first. */
@@ -165,36 +201,72 @@ export class ApplicationsService {
     return toDetail(application);
   }
 
-  /** Registers an Application and issues its client ID and secret. */
-  async register(actorUserId: string, input: RegisterApplicationInput): Promise<IssuedSecret> {
+  /** Registers an Application and issues its client ID, and its secret unless it is a public client. */
+  async register(actorUserId: string, input: RegisterApplicationInput): Promise<RegisteredApplication> {
     const allowedOrigins = [...new Set(input.allowedOrigins.map(normalizeOrigin))];
-    const clientSecret = generateOpaqueToken();
+    const allowedScopes = normalizeScopes(input.allowedScopes ?? []);
+    const clientType = input.clientType ?? 'confidential';
+    const clientSecret = clientType === 'confidential' ? generateOpaqueToken() : null;
     const application = await this.prisma.$transaction(async (tx) => {
       const created = await tx.application.create({
         data: {
           name: input.name,
           clientId: generateClientId(),
-          clientSecretHash: hashOpaqueToken(clientSecret),
-          secretIssuedAt: new Date(),
+          clientType,
+          clientSecretHash: clientSecret === null ? null : hashOpaqueToken(clientSecret),
+          secretIssuedAt: clientSecret === null ? null : new Date(),
           allowedOrigins,
+          allowedScopes,
         },
         include: WITH_SCHEMA,
       });
       await this.recordIn(tx, 'application.registered', actorUserId, created.id, {
         name: created.name,
         clientId: created.clientId,
+        clientType,
         allowedOrigins: allowedOrigins.join(' '),
+        allowedScopes: allowedScopes.join(' '),
       });
       return created;
     });
     return { application: toDetail(application), clientSecret };
   }
 
-  /** Issues a new client secret. The previous one stops working at once. */
+  /**
+   * Changes the client type or allowed Scopes. Making an Application public removes its secret, so
+   * the secret and every Client Credentials token stop working at once; making it confidential
+   * leaves it without a secret until one is issued.
+   */
+  async update(actorUserId: string, applicationId: string, input: UpdateApplicationInput): Promise<ApplicationDetail> {
+    const allowedScopes = input.allowedScopes === undefined ? undefined : normalizeScopes(input.allowedScopes);
+    await this.prisma.$transaction(async (tx) => {
+      const before = await lockApplication(tx, applicationId);
+      const clientType = input.clientType ?? before.clientType;
+      const becomesPublic = clientType === 'public' && before.clientType !== 'public';
+      const after = await tx.application.update({
+        where: { id: applicationId },
+        data: {
+          clientType,
+          allowedScopes,
+          ...(becomesPublic ? { clientSecretHash: null, secretIssuedAt: null } : {}),
+        },
+      });
+      const changes: Record<string, string> = {};
+      if (after.clientType !== before.clientType) changes.clientType = after.clientType;
+      if (after.allowedScopes.join(' ') !== before.allowedScopes.join(' ')) changes.allowedScopes = after.allowedScopes.join(' ');
+      if (Object.keys(changes).length > 0) {
+        await this.recordIn(tx, 'application.updated', actorUserId, applicationId, changes);
+      }
+    });
+    return this.get(applicationId);
+  }
+
+  /** Issues a new client secret. The previous one, and every token issued with it, stops working at once. */
   async rotateSecret(actorUserId: string, applicationId: string): Promise<IssuedSecret> {
     const clientSecret = generateOpaqueToken();
     const application = await this.prisma.$transaction(async (tx) => {
-      await lockApplication(tx, applicationId);
+      const locked = await lockApplication(tx, applicationId);
+      if (locked.clientType === 'public') throw new ConflictException('A public client has no secret');
       const updated = await tx.application.update({
         where: { id: applicationId },
         data: { clientSecretHash: hashOpaqueToken(clientSecret), secretIssuedAt: new Date() },

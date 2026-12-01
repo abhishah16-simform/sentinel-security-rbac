@@ -1930,3 +1930,47 @@ button.link:hover {
   display: block;
   color: var(--text);
 }
+
+/* Checkbox groups, such as an Application's allowed Scopes. */
+fieldset.checks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.checks legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.check-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 16px;
+}
+
+label.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--text);
+  font-weight: 400;
+}
+
+label.check .hint {
+  grid-column: 2;
+}
+
+label.check input[type='checkbox'] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  box-shadow: none;
+  accent-color: var(--accent);
+}

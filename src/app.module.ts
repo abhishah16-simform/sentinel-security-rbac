@@ -7,6 +7,7 @@ import { AccessReviewsModule } from './access-reviews/access-reviews.module';
 import { AccessRulesModule } from './access-rules/access-rules.module';
 import { ApplicationsModule } from './applications/applications.module';
 import { AuditConsoleModule } from './audit/audit-console.module';
+import { AuthorizationServerModule } from './authorization-server/authorization-server.module';
 import { validateEnv } from './config/env';
 import { HealthModule } from './health/health.module';
 import { IdentityModule } from './identity/identity.module';
@@ -32,6 +33,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
     AccessRulesModule,
     ApplicationsModule,
     AuditConsoleModule,
+    AuthorizationServerModule,
     HealthModule,
     IdentityModule,
     RegisteredResourcesModule,

@@ -48,8 +48,8 @@ export class RateLimitGuard extends ThrottlerGuard {
     const request = context.switchToHttp().getRequest<Request>();
     const category = rateLimitCategoryOf(context);
     if (category === 'application') {
-      const application = await authenticateClient(request, this.applications);
-      if (application) return `app:${application.id}`;
+      const authenticated = await authenticateClient(request, this.applications, this.accessTokens);
+      if (authenticated) return `app:${authenticated.application.id}`;
     } else if (category === 'console') {
       const userId = await this.userIdOf(request);
       if (userId !== undefined) return `user:${userId}`;

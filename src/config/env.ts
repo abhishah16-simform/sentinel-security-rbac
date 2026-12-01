@@ -2,7 +2,7 @@
 export interface Env {
   readonly PORT: number;
   readonly DATABASE_URL: string;
-  /** Public base URL of this app, used to build links in emails. */
+  /** Public base URL of this app: links in emails, and the issuer and audience of access tokens. */
   readonly APP_URL: string;
   /** Path to the PEM-encoded RSA private key that signs access tokens. */
   readonly JWT_PRIVATE_KEY_FILE: string;

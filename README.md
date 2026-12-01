@@ -62,7 +62,7 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 |---|---|---|
 | `PORT` | `3000` | HTTP port |
 | `DATABASE_URL` | none | Postgres connection string |
-| `APP_URL` | `http://localhost:$PORT` | Public base URL, used for links in emails |
+| `APP_URL` | `http://localhost:$PORT` | Public base URL, used for links in emails and as the access tokens' issuer and audience (changing it ends every access token) |
 | `JWT_PRIVATE_KEY_FILE` | `keys/jwt-private.pem` | PEM RSA private key (2048 bits or more) that signs access tokens |
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | SMTP server (Mailpit in development) |
 | `SMTP_USER` / `SMTP_PASSWORD` | none | SMTP credentials, if the server needs them |
@@ -81,6 +81,7 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 - `POST /v1/auth/refresh` swaps the cookie for a new refresh token and a new access token. Each refresh token works once. Presenting one that was already used revokes every refresh token from that login.
 - `DELETE /v1/auth/refresh` logs out on this device. `POST /v1/auth/logout-all` (Bearer token) logs out everywhere.
 - Applications verify access tokens with the public key at `/.well-known/jwks.json`. The key ID (`kid`) is the key's RFC 7638 thumbprint, so a new key always gets a new ID.
+- Every access token carries `iss` and `aud`, both Sentinel's public URL (`APP_URL`). Sentinel's own guards accept only that audience and only tokens with a User, so neither a token issued to an Application nor an Application's own Client Credentials token works against the console API. See [OAuth: Client Credentials and Scopes](#oauth-client-credentials-and-scopes).
 - [`http/auth.http`](http/auth.http) walks through the whole flow.
 
 ## MFA, lockout and password reset
@@ -126,9 +127,21 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 
 - A Platform Admin is a User with the Platform Admin flag and no Memberships. Create one after `npm run build` with `npm run platform-admin:create -- --email <email> --first-name <name> --last-name <name>`. The password comes from `PLATFORM_ADMIN_PASSWORD`, a hidden terminal prompt, or standard input. An email that already has an account is refused, so an existing User is never promoted.
 - Platform Admin endpoints live under `/v1/platform/` and use plain `PrismaService`, never a Tenant context, so RLS keeps Tenant data out of reach. The one exception is the Tenant list's counts (see [Tenant list and suspension](#tenant-list-and-suspension)). `applications`, `resource_types` and `actions` are platform-level tables (no `tenantId`, no RLS).
-- `POST /v1/platform/applications` registers an Application with a name and allowed origins (scheme, host and port only) and returns a client ID (`app_…`) and a client secret. The secret is shown once: only its SHA-256 is stored. `POST /v1/platform/applications/:id/secret` issues a new one, and the old one stops working at once.
+- `POST /v1/platform/applications` registers an Application with a name, allowed origins (scheme, host and port only), an optional `clientType` (`confidential`, the default, or `public`) and optional `allowedScopes`, and returns a client ID (`app_…`) and a client secret (`null` for a public client). The secret is shown once: only its SHA-256 is stored. `POST /v1/platform/applications/:id/secret` issues a new one, and the old one, with every Client Credentials token issued before it, stops working at once (`409` for a public client).
+- `PATCH /v1/platform/applications/:id` with `{ clientType?, allowedScopes? }` changes how the Application may get tokens (`application.updated`). Making it public removes its secret; making it confidential again leaves it without one until a secret is issued.
 - The Application Schema: `POST …/:id/resource-types` (with optional `actions`), `POST …/resource-types/:rtId/actions`, and `POST …/deprecate` on either. Entries are never removed. A Deprecated Resource Type makes its Actions count as Deprecated and takes no new Actions. Names are identifiers (a letter, then letters, digits, `_` or `-`), unique ignoring case; CASL's `manage` and `all` are reserved.
 - Every Platform Admin action is recorded in the platform audit chain with the Application's ID. The console pages are `/platform-applications.html` and `/platform-application.html?id=…`, shown in a Platform section of the sidebar for Platform Admins only. [`http/platform-applications.http`](http/platform-applications.http) walks through it.
+
+## OAuth: Client Credentials and Scopes
+
+- Scopes are `openid`, `profile`, `email` and `offline_access` (for the OIDC flow, still to come) and the Application Scopes `access-check` and `resources:write`, which only Client Credentials tokens carry (`src/access-token/scopes.ts`). A Platform Admin picks each Application's allowed Scopes.
+- `POST /v1/oauth/token` (`src/authorization-server/`) takes form-urlencoded `grant_type=client_credentials` and an optional `scope`, with the client ID and secret over HTTP Basic (`client_secret_basic`, never in the body). It returns `{ access_token, token_type: "Bearer", expires_in: 600, scope }` and no refresh token. Without `scope` the token gets every Application Scope the Application is allowed.
+- The token is the usual RS256 format with `iss` and `aud` set to Sentinel's URL, `sub` and `client_id` set to the client ID, `scope` and `jti`, and no `pa`, `tid` or `mid`.
+- Refusals use the RFC 6749 shape `{ error, error_description }`: `invalid_request` (not form-urlencoded, a repeated parameter, no `grant_type`), `invalid_client` (401 with `WWW-Authenticate: Basic`), `unauthorized_client` (a public client, which may name itself with `client_id`), `unsupported_grant_type` (anything but `client_credentials`, including `password` and `implicit`) and `invalid_scope`. Every response, errors included, has `Cache-Control: no-store`.
+- Every issue (`oauth.token_issued`, with the `jti`) and refusal (`oauth.token_refused`, with the error code and client ID) is written to the platform chain with no actor. The endpoint is in the **auth** rate limit category, per client IP, which also bounds the refusals written.
+- Access Checks accept the token as `Authorization: Bearer` when it carries `access-check`, and Registered Resource endpoints when it carries `resources:write`, as well as HTTP Basic as before (`@RequiredScope()` on `ClientCredentialsGuard`). A token without the Scope gets `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`. Each use rechecks the Application: removing the Scope, rotating the secret or making the Application public stops its tokens at once.
+- An Access Check's `accessToken` may have `aud` set to Sentinel or to the calling Application's client ID.
+- [`http/oauth-client-credentials.http`](http/oauth-client-credentials.http) gets a token and runs an Access Check with it.
 
 ## Tenant list and suspension
 
@@ -233,10 +246,10 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 
 - `@nestjs/throttler` with its storage in Postgres (`rate_limit_counters`, a platform-level table), per [ADR 0002](docs/adr/0002-no-redis.md). Counters are fixed windows: each request bumps its caller's counter for the current window with one upsert, and the Scheduler's cron job deletes counters whose window has ended.
 - Three limits, each a number of requests per window from [Configuration](#configuration). Every route in a category shares one counter per caller:
-  - **auth**, per client IP: signup, email verification, login, MFA code and resend, password reset, and the Invitation link endpoints. Marked with `@RateLimit('auth')`; on `SessionsController` it is the class default, and the refresh and logout-everywhere endpoints opt back into `console`. The OAuth token and authorize endpoints will join it when they land.
+  - **auth**, per client IP: signup, email verification, login, MFA code and resend, password reset, and the Invitation link endpoints. Marked with `@RateLimit('auth')`; on `SessionsController` it is the class default, and the refresh and logout-everywhere endpoints opt back into `console`. The OAuth token endpoint is in it too; the authorize endpoint will join it when it lands.
   - **application**, per Application: Access Checks and Registered Resource calls (`@RateLimit('application')`).
   - **console**, per User: everything else, the default for an unmarked route. That includes the refresh-cookie endpoints, which have no access token, so they count per IP.
-- The limiter runs before the routes' own guards, so it identifies the caller itself: it verifies the access token, or looks up the client credentials (shared with `ClientCredentialsGuard`, so it happens once per request). A caller it can't identify, such as a wrong client secret or an expired token, is counted per IP in that category. A flood of bad credentials is limited too, but can't use up a real Application's or User's own limit.
+- The limiter runs before the routes' own guards, so it identifies the caller itself: it verifies the access token, or looks up the client credentials or Client Credentials token (shared with `ClientCredentialsGuard`, so it happens once per request). A caller it can't identify, such as a wrong client secret or an expired token, is counted per IP in that category. A flood of bad credentials is limited too, but can't use up a real Application's or User's own limit.
 - Over the limit: `429 Too many requests` with `Retry-After` (seconds until the window ends). Every limited response has `X-RateLimit-Limit`, `-Remaining` and `-Reset`, and CORS exposes them. Health and JWKS are exempt (`@SkipThrottle()`).
 - Reaching a limit is logged once per caller per window (`[RateLimit] Rate limit reached for console:user:<id>`), not audited, so a flood can't fill the Audit Log.
 - Lockout ([MFA, lockout and password reset](#mfa-lockout-and-password-reset)) still protects each account. Rate limits protect the service.

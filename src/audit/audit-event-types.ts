@@ -36,6 +36,7 @@ export const AUDIT_EVENT_TYPES = {
   'platform.admin_created': 'Created Platform Admin',
   'application.registered': 'Registered Application',
   'application.secret_rotated': 'Rotated client secret',
+  'application.updated': 'Changed Application client type or Scopes',
   'application.resource_type_added': 'Added Resource Type',
   'application.resource_type_deprecated': 'Deprecated Resource Type',
   'application.action_added': 'Added Action',
@@ -70,6 +71,9 @@ export const AUDIT_EVENT_TYPES = {
   'registered_resource.deleted': 'Removed Registered Resource',
   'security_alert.acknowledged': 'Acknowledged Security Alert',
   'audit.exported': 'Exported Audit Log',
+  /** No actor: the Application itself asked, at the token endpoint. */
+  'oauth.token_issued': 'Issued Application token',
+  'oauth.token_refused': 'Refused Application token',
   /** Access Checks are written unchained (AuditLog.recordUnchainedIn). */
   'access_check.allowed': 'Access Check allowed',
   'access_check.denied': 'Access Check denied',

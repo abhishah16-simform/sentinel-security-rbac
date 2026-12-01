@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Put, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import type { ApplicationSummary } from '../applications/applications.service';
-import { ClientCredentialsGuard, CurrentApplication } from '../applications/client-credentials.guard';
+import { ClientCredentialsGuard, CurrentApplication, RequiredScope } from '../applications/client-credentials.guard';
 import type { Page } from '../common/pagination';
 import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import {
@@ -13,12 +13,14 @@ import {
 import { RegisteredResourcesService, type RegisteredResourceView } from './registered-resources.service';
 
 /**
- * Registered Resources, called by Applications with their client ID and secret over HTTP Basic. Each
+ * Registered Resources, called by Applications with their client ID and secret over HTTP Basic, or
+ * with a Client Credentials token carrying the resources:write Scope. Each
  * resource lives in one Tenant that has enabled the Application (403 otherwise) and is named by its
  * Resource Type and the Application's own ID.
  */
 @Controller('registered-resources/:tenantId')
 @RateLimit('application')
+@RequiredScope('resources:write')
 @UseGuards(ClientCredentialsGuard)
 export class RegisteredResourcesController {
   constructor(private readonly resources: RegisteredResourcesService) {}

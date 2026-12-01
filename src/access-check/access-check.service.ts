@@ -94,7 +94,9 @@ export class AccessCheckService {
   ) {}
 
   async check(application: ApplicationSummary, input: AccessCheckInput): Promise<AccessCheckResult> {
-    const asker = askerOf(await this.accessTokens.verify(input.accessToken));
+    // The User's token may be one Sentinel issued for itself or for this Application.
+    const claims = await this.accessTokens.verify(input.accessToken, [this.accessTokens.issuer, application.clientId]);
+    const asker = askerOf(claims);
     return this.scoped.inTenant(asker.tenantId, async (tx) => {
       // A client error, not a deny: the Application asked about something it never declared.
       (await loadSchemaIndex(tx, application.id)).assertKnown(input.resourceType, input.action);

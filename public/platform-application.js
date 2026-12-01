@@ -158,8 +158,19 @@
     document.getElementById('client-id').textContent = application.clientId;
     document.getElementById('origins').textContent = application.allowedOrigins.join(', ') || 'None';
     document.getElementById('registered').textContent = new Date(application.createdAt).toLocaleString();
-    document.getElementById('secret-issued').textContent =
-      'Current secret issued ' + new Date(application.secretIssuedAt).toLocaleString() + '. Only its hash is stored.';
+    const isPublic = application.clientType === 'public';
+    document.getElementById('client-type').textContent = isPublic ? 'Public' : 'Confidential';
+    document.getElementById('secret-issued').textContent = isPublic
+      ? 'A public client has no secret.'
+      : application.secretIssuedAt
+        ? 'Current secret issued ' + new Date(application.secretIssuedAt).toLocaleString() + '. Only its hash is stored.'
+        : 'No secret yet. Issue one before the Application calls SENTINEL.';
+    const rotateButton = document.getElementById('rotate');
+    rotateButton.hidden = isPublic;
+    rotateButton.lastChild.textContent = application.secretIssuedAt ? 'Rotate secret' : 'Issue secret';
+    if (isPublic) document.getElementById('secret-box').hidden = true;
+    document.getElementById('tokens-client-type').value = application.clientType;
+    ScopePicker.render(document.getElementById('tokens-scopes'), application.allowedScopes);
     schema.replaceChildren.apply(schema, application.resourceTypes.map(resourceTypeItem));
     document.getElementById('schema-empty').hidden = application.resourceTypes.length > 0;
   }
@@ -396,6 +407,25 @@
       rotate.disabled = false;
       rotate.removeAttribute('aria-busy');
     }
+  });
+
+  const tokensForm = document.getElementById('tokens-form');
+  handleForm(tokensForm, message, async function (data) {
+    const clientType = String(data.get('clientType'));
+    if (
+      clientType === 'public' &&
+      current.clientType !== 'public' &&
+      !window.confirm('Make this a public client? Its secret is removed and stops working immediately.')
+    ) {
+      return;
+    }
+    const updated = await Sentinel.api(base, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientType: clientType, allowedScopes: ScopePicker.selected(data) }),
+    });
+    render(updated);
+    showMessage(message, 'Token settings saved.', 'success');
   });
 
   const resourceTypeForm = document.getElementById('resource-type-form');

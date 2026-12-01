@@ -253,17 +253,29 @@ model Invitation {
 // ---------------------------------------------------------------------------
 
 /// An outside system that relies on Sentinel to log its users in and to make access decisions.
+/// Whether an Application can keep a secret (OAuth 2.0 client types, RFC 6749 section 2.1).
+enum ClientType {
+  confidential
+  public
+}
+
 model Application {
   id               String   @id @default(uuid()) @db.Uuid
   name             String
   /// Public identifier the Application sends with its secret (HTTP Basic user name).
   clientId         String   @unique
-  /// SHA-256 of the client secret. The secret itself is shown once, when issued.
-  clientSecretHash String
-  /// When the current secret was issued; earlier secrets stop working at that moment.
-  secretIssuedAt   DateTime
+  /// Confidential clients hold a secret; public clients (browser or native apps) have none.
+  clientType       ClientType @default(confidential)
+  /// SHA-256 of the client secret. The secret itself is shown once, when issued. Null when the
+  /// Application has no secret: always for a public client.
+  clientSecretHash String?
+  /// When the current secret was issued; earlier secrets, and client tokens issued before it, stop
+  /// working at that moment. Null when there is no secret.
+  secretIssuedAt   DateTime?
   /// Browser origins (scheme://host[:port]) the Application runs on.
   allowedOrigins   String[]
+  /// The Scopes the Application may request in a token, such as access-check.
+  allowedScopes    String[]   @default([])
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 

@@ -1,13 +1,17 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import type { ApplicationSummary } from '../applications/applications.service';
-import { ClientCredentialsGuard, CurrentApplication } from '../applications/client-credentials.guard';
+import { ClientCredentialsGuard, CurrentApplication, RequiredScope } from '../applications/client-credentials.guard';
 import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import { AccessCheckService, type AccessCheckResult } from './access-check.service';
 import { AccessCheckDto } from './dto/access-check.dto';
 
-/** Access Checks, called by Applications with their client ID and secret over HTTP Basic. */
+/**
+ * Access Checks, called by Applications with their client ID and secret over HTTP Basic, or with a
+ * Client Credentials token carrying the access-check Scope.
+ */
 @Controller('access-checks')
 @RateLimit('application')
+@RequiredScope('access-check')
 @UseGuards(ClientCredentialsGuard)
 export class AccessCheckController {
   constructor(private readonly accessChecks: AccessCheckService) {}

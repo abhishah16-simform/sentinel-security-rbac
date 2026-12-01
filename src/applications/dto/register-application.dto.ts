@@ -1,11 +1,14 @@
+import { ClientType } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsString, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { SCOPES } from '../../access-token/scopes';
 import { trimString } from '../../common/transforms';
 
 export const APPLICATION_NAME_MAX_LENGTH = 100;
 export const MAX_ALLOWED_ORIGINS = 20;
 /** Longer than any real origin; the service checks the format. */
 const ORIGIN_MAX_LENGTH = 200;
+const CLIENT_TYPES: readonly ClientType[] = Object.values(ClientType);
 
 export class RegisterApplicationDto {
   @Transform(trimString)
@@ -20,4 +23,29 @@ export class RegisterApplicationDto {
   @IsString({ each: true })
   @MaxLength(ORIGIN_MAX_LENGTH, { each: true })
   allowedOrigins!: string[];
+
+  /** confidential (the default) is issued a secret; public is not. */
+  @IsOptional()
+  @IsIn(CLIENT_TYPES)
+  clientType?: ClientType;
+
+  /** The Scopes the Application may request in a token. None by default. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SCOPES.length)
+  @IsIn(SCOPES, { each: true })
+  allowedScopes?: string[];
+}
+
+/** A Platform Admin's change to how an Application may get tokens. Omitted fields stay as they are. */
+export class UpdateApplicationDto {
+  @IsOptional()
+  @IsIn(CLIENT_TYPES)
+  clientType?: ClientType;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SCOPES.length)
+  @IsIn(SCOPES, { each: true })
+  allowedScopes?: string[];
 }
