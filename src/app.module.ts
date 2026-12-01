@@ -11,6 +11,7 @@ import { validateEnv } from './config/env';
 import { HealthModule } from './health/health.module';
 import { IdentityModule } from './identity/identity.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RateLimitingModule } from './rate-limiting/rate-limiting.module';
 import { RegisteredResourcesModule } from './registered-resources/registered-resources.module';
 import { SchedulerModule } from './scheduler/scheduler.module';
 import { SecurityAlertsModule } from './security-alerts/security-alerts.module';
@@ -25,6 +26,7 @@ import { TenancyModule } from './tenancy/tenancy.module';
       exclude: ['/v1/{*path}', '/.well-known/{*path}'],
     }),
     PrismaModule,
+    RateLimitingModule,
     AccessCheckModule,
     AccessReviewsModule,
     AccessRulesModule,

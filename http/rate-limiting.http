@@ -1,0 +1,53 @@
+# Rate limiting backed by Postgres (ticket 24).
+# Start the app with small limits so a few sends reach them, for example:
+#   RATE_LIMIT_AUTH_LIMIT=3 RATE_LIMIT_CONSOLE_LIMIT=5 RATE_LIMIT_APPLICATION_LIMIT=4 node dist/main
+# Every limited response carries X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset.
+# Over the limit: 429 { statusCode, message: "Too many requests", requestId } with Retry-After
+# (seconds until the window ends). A curl loop shows it best:
+#   for i in $(seq 1 6); do curl -s -o /dev/null -w '%{http_code}\n' -H 'content-type: application/json' \
+#     -d '{"email":"nobody@example.com","password":"wrong-password-1"}' localhost:9800/v1/auth/login; done
+
+@baseUrl = http://localhost:9800
+@accessToken = paste-an-access-token
+@clientId = paste-a-client-id
+@clientSecret = paste-a-client-secret
+
+### Auth endpoints, per client IP: login, MFA, password reset, signup, verification and Invitation
+### links all share one counter. Send this past RATE_LIMIT_AUTH_LIMIT to get 429.
+POST {{baseUrl}}/v1/auth/login
+Content-Type: application/json
+
+{ "email": "nobody@example.com", "password": "wrong-password-1" }
+
+### ...signup counts against the same per-IP counter
+POST {{baseUrl}}/v1/auth/signup
+Content-Type: application/json
+
+{}
+
+### Console API, per User: every console endpoint shares one counter per User
+GET {{baseUrl}}/v1/me
+Authorization: Bearer {{accessToken}}
+
+### Without a valid token the console counter is per IP instead (the request still gets 401)
+GET {{baseUrl}}/v1/me
+
+### Application endpoints, per Application: Access Checks and Registered Resources share one counter
+POST {{baseUrl}}/v1/access-checks
+Authorization: Basic {{clientId}}:{{clientSecret}}
+Content-Type: application/json
+
+{}
+
+### Wrong client secret: counted per IP, so it can't use up the Application's own limit
+POST {{baseUrl}}/v1/access-checks
+Authorization: Basic {{clientId}}:wrong-secret
+Content-Type: application/json
+
+{}
+
+### Health and JWKS are never limited (no X-RateLimit headers)
+GET {{baseUrl}}/v1/health
+
+###
+GET {{baseUrl}}/.well-known/jwks.json

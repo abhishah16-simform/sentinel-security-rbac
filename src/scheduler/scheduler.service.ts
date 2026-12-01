@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AccessReviewClosing } from '../access-reviews/access-review-closing';
 import { RoleAssignmentExpiry } from '../access-rules/role-assignment-expiry';
+import { RateLimitCounters } from '../rate-limiting/rate-limit-counters';
 
 /**
  * Sentinel's one cron job, every minute. It only tidies up and records what time has already
@@ -16,6 +17,7 @@ export class SchedulerService {
   constructor(
     private readonly expiry: RoleAssignmentExpiry,
     private readonly reviews: AccessReviewClosing,
+    private readonly rateLimitCounters: RateLimitCounters,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE, { name: 'sentinel-minutely' })
@@ -32,6 +34,9 @@ export class SchedulerService {
       await this.run('Closing due Access Reviews', async () => {
         const closed = await this.reviews.closeAllDue();
         if (closed > 0) this.logger.log(`Closed ${closed} Access Review(s) past their due date`);
+      });
+      await this.run('Deleting ended rate limit windows', async () => {
+        await this.rateLimitCounters.deleteExpired();
       });
     } finally {
       this.running = false;

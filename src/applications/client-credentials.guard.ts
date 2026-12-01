@@ -35,6 +35,23 @@ function basicCredentials(req: Request): ClientCredentials | null {
   }
 }
 
+/** Each request's verification, so the rate limiter and this guard look the client up only once. */
+const verifiedClients = new WeakMap<Request, Promise<ApplicationSummary | null>>();
+
+/**
+ * The Application whose client ID and secret the request carries over HTTP Basic, or null when
+ * they are missing or wrong. Verified at most once per request.
+ */
+export function authenticateClient(req: Request, applications: ApplicationsService): Promise<ApplicationSummary | null> {
+  let verified = verifiedClients.get(req);
+  if (verified === undefined) {
+    const credentials = basicCredentials(req);
+    verified = credentials ? applications.verifyClient(credentials.clientId, credentials.clientSecret) : Promise.resolve(null);
+    verifiedClients.set(req, verified);
+  }
+  return verified;
+}
+
 /**
  * Requires an Application's client ID and secret over HTTP Basic, for the endpoints Applications
  * call (Access Checks, Registered Resources). Refuses with 401 and a WWW-Authenticate challenge.
@@ -46,10 +63,7 @@ export class ClientCredentialsGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const http = context.switchToHttp();
     const req = http.getRequest<ClientRequest>();
-    const credentials = basicCredentials(req);
-    const application = credentials
-      ? await this.applications.verifyClient(credentials.clientId, credentials.clientSecret)
-      : null;
+    const application = await authenticateClient(req, this.applications);
     if (!application) {
       http.getResponse<Response>().setHeader('WWW-Authenticate', 'Basic realm="sentinel", charset="UTF-8"');
       throw new UnauthorizedException(INVALID_CLIENT);

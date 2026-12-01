@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { SignupDto } from './dto/signup.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
@@ -8,7 +9,9 @@ interface MessageResponse {
   readonly message: string;
 }
 
+/** Signup and email verification: unauthenticated, so limited per client IP. */
 @Controller('auth')
+@RateLimit('auth')
 export class IdentityController {
   constructor(private readonly identity: IdentityService) {}
 

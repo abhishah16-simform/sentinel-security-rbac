@@ -61,7 +61,8 @@ async function bootstrap(): Promise<void> {
       );
     },
     credentials: true,
-    exposedHeaders: [REQUEST_ID_HEADER],
+    // Retry-After and the rate limit headers aren't CORS-safelisted, so browser callers need them exposed.
+    exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'],
   });
   app.enableShutdownHooks();
 

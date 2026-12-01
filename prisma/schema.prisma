@@ -674,3 +674,17 @@ model SecurityAlert {
   @@index([tenantId, rule, createdAt])
   @@map("security_alerts")
 }
+
+/// Platform-level rate limit counters: one row per tracker (category plus client IP, User or
+/// Application) per fixed window, bumped with one upsert per request. The Scheduler deletes rows
+/// once their window has ended.
+model RateLimitCounter {
+  key         String
+  windowStart DateTime
+  expiresAt   DateTime
+  hits        Int
+
+  @@id([key, windowStart])
+  @@index([expiresAt])
+  @@map("rate_limit_counters")
+}

@@ -17,7 +17,22 @@ export interface Env {
   readonly PRODUCTION: boolean;
   /** Express "trust proxy". Set it behind the TLS proxy so req.ip and req.secure describe the client. */
   readonly TRUST_PROXY: TrustProxy;
+  /** Requests allowed per fixed window, for each kind of caller. */
+  readonly RATE_LIMITS: RateLimits;
 }
+
+/**
+ * auth: unauthenticated auth endpoints, per client IP. application: Access Checks and Registered
+ * Resource calls, per Application. console: the authenticated console API, per User.
+ */
+export type RateLimitCategory = 'auth' | 'application' | 'console';
+
+export interface RateLimitPolicy {
+  readonly limit: number;
+  readonly windowSeconds: number;
+}
+
+export type RateLimits = Readonly<Record<RateLimitCategory, RateLimitPolicy>>;
 
 /** false (no proxy, the default), true, a hop count, or a comma-separated list of proxy addresses or subnets. */
 export type TrustProxy = boolean | number | string;
@@ -37,6 +52,29 @@ function optionalString(config: Record<string, unknown>, key: string): string | 
 
 function stringWithDefault(config: Record<string, unknown>, key: string, fallback: string): string {
   return optionalString(config, key) ?? fallback;
+}
+
+function parsePositiveInt(config: Record<string, unknown>, key: string, fallback: number): number {
+  const raw = optionalString(config, key);
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`Environment variable ${key} must be a positive whole number`);
+  }
+  return value;
+}
+
+/** RATE_LIMIT_<CATEGORY>_LIMIT requests per RATE_LIMIT_<CATEGORY>_WINDOW_SECONDS. */
+function parseRateLimit(
+  config: Record<string, unknown>,
+  category: RateLimitCategory,
+  fallback: RateLimitPolicy,
+): RateLimitPolicy {
+  const prefix = `RATE_LIMIT_${category.toUpperCase()}`;
+  return {
+    limit: parsePositiveInt(config, `${prefix}_LIMIT`, fallback.limit),
+    windowSeconds: parsePositiveInt(config, `${prefix}_WINDOW_SECONDS`, fallback.windowSeconds),
+  };
 }
 
 function parsePort(config: Record<string, unknown>, key: string, fallback: number): number {
@@ -96,5 +134,10 @@ export function validateEnv(config: Record<string, unknown>): Env {
     CORS_ALLOWED_ORIGINS: parseOriginList(config, 'CORS_ALLOWED_ORIGINS'),
     PRODUCTION: optionalString(config, 'NODE_ENV') === 'production',
     TRUST_PROXY: parseTrustProxy(config, 'TRUST_PROXY'),
+    RATE_LIMITS: {
+      auth: parseRateLimit(config, 'auth', { limit: 20, windowSeconds: 60 }),
+      application: parseRateLimit(config, 'application', { limit: 1000, windowSeconds: 60 }),
+      console: parseRateLimit(config, 'console', { limit: 300, windowSeconds: 60 }),
+    },
   };
 }

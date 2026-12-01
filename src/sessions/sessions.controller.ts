@@ -12,6 +12,7 @@ import {
 } from '../identity/dto/email-code.dto';
 import { MfaService } from '../identity/mfa.service';
 import { PasswordResetService } from '../identity/password-reset.service';
+import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import { LoginDto } from './dto/login.dto';
 import { SwitchTenantDto } from './dto/switch-tenant.dto';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie';
@@ -68,6 +69,7 @@ export class SessionsController {
 
   /** Email and password. Returns tokens, or with MFA on, an mfaToken while a code is emailed. */
   @Post('login')
+  @RateLimit('auth')
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() body: LoginDto,
@@ -80,12 +82,14 @@ export class SessionsController {
 
   /** The second step of an MFA login: the 6-digit code from the email. */
   @Post('login/mfa')
+  @RateLimit('auth')
   @HttpCode(HttpStatus.OK)
   async loginMfa(@Body() body: LoginMfaDto, @Res({ passthrough: true }) res: Response): Promise<AccessTokenResponse> {
     return respondWithTokens(res, await this.sessions.completeMfaLogin(body.mfaToken, body.code));
   }
 
   @Post('login/mfa/resend')
+  @RateLimit('auth')
   @HttpCode(HttpStatus.ACCEPTED)
   async resendMfaCode(@Body() body: ResendMfaCodeDto): Promise<MessageResponse> {
     await this.mfa.resendLoginCode(body.mfaToken);
@@ -94,6 +98,7 @@ export class SessionsController {
 
   /** Step 1 of a password reset: email a reset link. Same answer whether or not the email has an account. */
   @Post('password-reset')
+  @RateLimit('auth')
   @HttpCode(HttpStatus.ACCEPTED)
   requestPasswordReset(@Body() body: RequestPasswordResetDto): MessageResponse {
     this.passwordReset.requestInBackground(body.email);
@@ -102,6 +107,7 @@ export class SessionsController {
 
   /** Step 2: from the page the link opens, email a fresh code. */
   @Post('password-reset/code')
+  @RateLimit('auth')
   @HttpCode(HttpStatus.ACCEPTED)
   async sendPasswordResetCode(@Body() body: PasswordResetCodeDto): Promise<MessageResponse> {
     await this.passwordReset.sendCode(body.token);
@@ -110,6 +116,7 @@ export class SessionsController {
 
   /** Step 3: the link's token, the code and the new password. Logs the User out everywhere. */
   @Post('password-reset/complete')
+  @RateLimit('auth')
   @HttpCode(HttpStatus.OK)
   async completePasswordReset(@Body() body: CompletePasswordResetDto): Promise<MessageResponse> {
     await this.sessions.resetPassword(body.token, body.code, body.password);

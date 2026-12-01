@@ -70,6 +70,9 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 | `CORS_ALLOWED_ORIGINS` | none | Comma-separated extra origins allowed to call the API from a browser, on top of `APP_URL` and every registered Application's allowed origins |
 | `NODE_ENV` | `development` | `production` turns on HSTS (one year, `includeSubDomains`) and the CSP's `upgrade-insecure-requests` |
 | `TRUST_PROXY` | `false` | Express `trust proxy`: `true`, a hop count such as `1`, or comma-separated proxy addresses or subnets. Set it behind the TLS proxy so `req.ip` and `req.secure` describe the client |
+| `RATE_LIMIT_AUTH_LIMIT` / `RATE_LIMIT_AUTH_WINDOW_SECONDS` | `20` / `60` | Unauthenticated auth endpoints, per client IP. See [Rate limiting](#rate-limiting) |
+| `RATE_LIMIT_APPLICATION_LIMIT` / `RATE_LIMIT_APPLICATION_WINDOW_SECONDS` | `1000` / `60` | Access Checks and Registered Resource calls, per Application |
+| `RATE_LIMIT_CONSOLE_LIMIT` / `RATE_LIMIT_CONSOLE_WINDOW_SECONDS` | `300` / `60` | The authenticated console API, per User |
 
 ## Logging in and sessions
 
@@ -162,7 +165,7 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 
 - One `@nestjs/schedule` cron job runs every minute (`src/scheduler/`). It only records what time has already decided; no access decision waits for it. A run still going when the next minute starts is skipped on that instance.
 - It marks Temporary Role Assignments whose expiry time has passed (not revoked, not yet marked) by setting `expiryRecordedAt`, and writes `role_assignment.expired` (no actor, `expiresAt` in the payload) to that Tenant's chain, in the same transaction (`RoleAssignmentExpiry` in `src/access-rules/role-assignment-expiry.ts`). RLS hides Role Assignments outside a Tenant context, so it walks the Tenant list and works inside each Tenant in turn, taking the Tenant lock only when something is due. A marked row is never picked again, so a repeated or concurrent run (another instance) changes nothing more; a Tenant that fails is logged and retried next minute.
-- The same job closes Access Reviews past their due date (`AccessReviewClosing` in `src/access-reviews/access-review-closing.ts`; see Access Reviews below). Each task runs even if the one before it failed.
+- The same job closes Access Reviews past their due date (`AccessReviewClosing` in `src/access-reviews/access-review-closing.ts`; see Access Reviews below), and deletes rate limit counters whose window has ended (`RateLimitCounters` in `src/rate-limiting/`). Each task runs even if the one before it failed.
 - Tenant Admins see the report at `GET /v1/tenants/current/reports/expiring-role-assignments?withinDays=7` (active Temporary Role Assignments expiring within the look-ahead window, 1 to 365 days, default 7, soonest first) and `GET /v1/tenants/current/reports/expired-role-assignments` (most recently expired first). Both are paginated and keyed on `expiresAt`. The console page is `/expiring-access.html`; [`http/expiry-report.http`](http/expiry-report.http) walks through it.
 
 ## Access Reviews
@@ -225,6 +228,21 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 - One global exception filter answers every error with `{ statusCode, message, requestId }`. Client errors keep their message; anything unexpected (a Prisma error, a bug) is logged with its stack and answered with a generic `500 Internal server error` (a failed health check with just `503 Service unavailable`), so database details, stack traces and file paths never reach the client. Request bodies that can't be parsed get a 400 (413 if too large) in the same shape, without the parser's own wording.
 - Raw SQL uses only Prisma's tagged templates; ESLint forbids `$queryRawUnsafe` and `$executeRawUnsafe`.
 - [`http/security-hardening.http`](http/security-hardening.http) walks through it.
+
+## Rate limiting
+
+- `@nestjs/throttler` with its storage in Postgres (`rate_limit_counters`, a platform-level table), per [ADR 0002](docs/adr/0002-no-redis.md). Counters are fixed windows: each request bumps its caller's counter for the current window with one upsert, and the Scheduler's cron job deletes counters whose window has ended.
+- Three limits, each a number of requests per window from [Configuration](#configuration). Every route in a category shares one counter per caller:
+  - **auth**, per client IP: signup, email verification, login, MFA code and resend, password reset, and the Invitation link endpoints. Marked with `@RateLimit('auth')`. The OAuth token and authorize endpoints will join it when they land.
+  - **application**, per Application: Access Checks and Registered Resource calls (`@RateLimit('application')`).
+  - **console**, per User: everything else, the default for an unmarked route. That includes the refresh-cookie endpoints, which have no access token, so they count per IP.
+- The limiter runs before the routes' own guards, so it identifies the caller itself: it verifies the access token, or looks up the client credentials (shared with `ClientCredentialsGuard`, so it happens once per request). A caller it can't identify, such as a wrong client secret or an expired token, is counted per IP in that category. A flood of bad credentials is limited too, but can't use up a real Application's or User's own limit.
+- Over the limit: `429 Too many requests` with `Retry-After` (seconds until the window ends). Every limited response has `X-RateLimit-Limit`, `-Remaining` and `-Reset`, and CORS exposes them. Health and JWKS are exempt (`@SkipThrottle()`).
+- Reaching a limit is logged once per caller per window (`[RateLimit] Rate limit reached for console:user:<id>`), not audited, so a flood can't fill the Audit Log.
+- Lockout ([MFA, lockout and password reset](#mfa-lockout-and-password-reset)) still protects each account. Rate limits protect the service.
+- **Cost.** Every limited request writes to Postgres: one upsert on a small table, about as cheap as a write gets, but still a write and a WAL record on the hot path, Access Checks included. That's fine at this project's scale. Redis (an in-memory `INCR` with expiry) is worth adding when that write shows up in latency or database load, for example with many app instances or thousands of Access Checks a second. Swapping it in only means another `ThrottlerStorage`.
+- Behind a proxy, set `TRUST_PROXY` so the per-IP limit sees the client's address rather than the proxy's.
+- [`http/rate-limiting.http`](http/rate-limiting.http) walks through it.
 
 ## Commands
 

@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import type { ApplicationSummary } from '../applications/applications.service';
 import { ClientCredentialsGuard, CurrentApplication } from '../applications/client-credentials.guard';
 import type { Page } from '../common/pagination';
+import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import {
   ApplicationResourceListQuery,
   PutRegisteredResourceDto,
@@ -17,6 +18,7 @@ import { RegisteredResourcesService, type RegisteredResourceView } from './regis
  * Resource Type and the Application's own ID.
  */
 @Controller('registered-resources/:tenantId')
+@RateLimit('application')
 @UseGuards(ClientCredentialsGuard)
 export class RegisteredResourcesController {
   constructor(private readonly resources: RegisteredResourcesService) {}

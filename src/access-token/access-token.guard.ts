@@ -6,7 +6,8 @@ interface AuthenticatedRequest extends Request {
   accessToken?: AccessTokenClaims;
 }
 
-function bearerToken(req: Request): string | undefined {
+/** The token from an Authorization: Bearer header, if there is one. */
+export function bearerToken(req: Request): string | undefined {
   const [scheme, token] = (req.headers.authorization ?? '').split(' ');
   return scheme?.toLowerCase() === 'bearer' && token ? token : undefined;
 }

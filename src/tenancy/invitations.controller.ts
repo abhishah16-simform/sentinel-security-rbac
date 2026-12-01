@@ -3,6 +3,7 @@ import { AccessTokenGuard, CurrentClaims } from '../access-token/access-token.gu
 import type { AccessTokenClaims } from '../access-token/access-token.service';
 import { TenantAdminGuard } from '../access-token/admin.guards';
 import { type Page, PageQuery } from '../common/pagination';
+import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import { ActiveTenant } from './active-tenant.guard';
 import { InvitationSignupDto, InvitationTokenDto } from './dto/invitation-link.dto';
 import { InviteDto } from './dto/invite.dto';
@@ -91,6 +92,7 @@ export class MyInvitationsController {
 
 /** The emailed Invitation link, for a person who may not have an account yet. */
 @Controller('invitations')
+@RateLimit('auth')
 export class InvitationLinkController {
   constructor(private readonly invitations: InvitationsService) {}
 
