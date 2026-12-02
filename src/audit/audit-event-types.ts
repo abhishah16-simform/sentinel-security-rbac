@@ -74,6 +74,13 @@ export const AUDIT_EVENT_TYPES = {
   /** No actor: the Application itself asked, at the token endpoint. */
   'oauth.token_issued': 'Issued Application token',
   'oauth.token_refused': 'Refused Application token',
+  /** Authorization Code flow. The User acts; Consents are in the platform chain, the rest in the chosen Tenant's. */
+  'oauth.consent_granted': 'Gave Consent to Application',
+  'oauth.consent_withdrawn': 'Withdrew Consent from Application',
+  'oauth.authorization_denied': 'Refused Application authorization',
+  'oauth.code_issued': 'Issued authorization code',
+  'oauth.code_reused': 'Reused authorization code',
+  'oauth.user_tokens_issued': 'Issued tokens to Application',
   /** Access Checks are written unchained (AuditLog.recordUnchainedIn). */
   'access_check.allowed': 'Access Check allowed',
   'access_check.denied': 'Access Check denied',

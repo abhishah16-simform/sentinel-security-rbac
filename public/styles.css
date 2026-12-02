@@ -1736,6 +1736,10 @@ button.link:hover {
   border-radius: 999px;
 }
 
+.chip.plain {
+  padding-right: 10px;
+}
+
 .chip.deprecated {
   color: var(--muted);
   text-decoration: line-through;

@@ -49,8 +49,9 @@ Content-Type: application/json
 
 { "request": "{{request}}", "tenantId": "{{tenantId}}" }
 
-### Consent: approve stores (or widens) the Consent for (User, Application, Scopes). A covered request
-###    then skips the consent page unless prompt=consent.
+### Consent: approve stores (or widens) the Consent for (User, Application, Scopes) and answers with a
+###    redirect step to {{redirectUri}}?code=…&state=xyz. A covered request then skips the consent page
+###    (straight to the code) unless prompt=consent.
 POST {{baseUrl}}/v1/auth/refresh/oauth/authorize
 Origin: {{baseUrl}}
 Cookie: sentinel_refresh={{refreshToken}}
@@ -65,3 +66,67 @@ Cookie: sentinel_refresh={{refreshToken}}
 Content-Type: application/json
 
 { "request": "{{request}}", "tenantId": "{{tenantId}}", "decision": "deny" }
+
+# Token exchange. Paste the code from the redirect: it lasts 60 seconds and works once. A public client
+# sends only client_id; a confidential client sends its ID and secret over HTTP Basic instead.
+@code = paste-code
+@codeVerifier = dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+@callback = http://localhost:5173/callback
+
+### Exchange the code: access_token (aud = client ID, scope, tid, mid), id_token (nonce, auth_time, amr,
+###    email when granted) and, with offline_access, refresh_token. Cache-Control: no-store.
+POST {{baseUrl}}/v1/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&client_id={{clientId}}&code={{code}}&redirect_uri={{callback}}&code_verifier={{codeVerifier}}
+
+### The same code again: 400 invalid_grant, and the refresh chain issued from it is revoked
+###    (oauth.code_reused in the Tenant's Audit Log)
+POST {{baseUrl}}/v1/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&client_id={{clientId}}&code={{code}}&redirect_uri={{callback}}&code_verifier={{codeVerifier}}
+
+### A wrong code_verifier: 400 invalid_grant (the code stays usable until it expires)
+POST {{baseUrl}}/v1/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&client_id={{clientId}}&code={{code}}&redirect_uri={{callback}}&code_verifier=wrong-verifier-wrong-verifier-wrong-verifier-x
+
+### No code_verifier: 400 invalid_request
+POST {{baseUrl}}/v1/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&client_id={{clientId}}&code={{code}}&redirect_uri={{callback}}
+
+### password and implicit: 400 unsupported_grant_type
+POST {{baseUrl}}/v1/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id={{clientId}}&username=a&password=b
+
+@appRefreshToken = paste-refresh-token
+
+### Refresh: a new access token and a new refresh token in the same chain (no id_token). scope may narrow.
+###    Presenting a used refresh token again revokes the chain; another client's token is invalid_grant.
+POST {{baseUrl}}/v1/oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&client_id={{clientId}}&refresh_token={{appRefreshToken}}
+
+### An Application's refresh token in Sentinel's cookie: 401, it never works as a console session
+POST {{baseUrl}}/v1/auth/refresh
+Origin: {{baseUrl}}
+Cookie: sentinel_refresh={{appRefreshToken}}
+
+# Consents in the User's settings (a console access token from http/auth.http)
+@accessToken = paste-console-access-token
+@applicationId = paste-application-id
+
+### The User's Consents
+GET {{baseUrl}}/v1/me/consents
+Authorization: Bearer {{accessToken}}
+
+### Withdraw: 204; the Application's refresh tokens for the User stop working (404 if none)
+DELETE {{baseUrl}}/v1/me/consents/{{applicationId}}
+Authorization: Bearer {{accessToken}}

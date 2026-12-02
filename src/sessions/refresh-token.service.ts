@@ -42,17 +42,50 @@ export interface IssuedRefreshToken {
   readonly expiresAt: Date;
 }
 
+/** What an Application's refresh chain starts from: a redeemed authorization code. */
+export interface ClientChainStart {
+  readonly userId: string;
+  readonly applicationId: string;
+  readonly scopes: readonly string[];
+  readonly amr: readonly string[];
+  readonly activeTenant: ActiveTenantRef;
+}
+
+/** A chain's first refresh token, with the chain's ID. */
+export interface StartedChain extends IssuedRefreshToken {
+  readonly chainId: string;
+}
+
+export interface RotateOptions {
+  /** Make this the login's Active Tenant, unless it is suspended. */
+  readonly switchTo?: ActiveTenantRef;
+  /**
+   * The Application the token must have been issued to; null (the default) for Sentinel's own
+   * logins. A token from another client's chain is rejected without being used.
+   */
+  readonly applicationId?: string | null;
+  /**
+   * The Scopes the new tokens are to carry. Each must be granted to the chain, or the token is
+   * refused with 'scope-not-granted' without being used.
+   */
+  readonly scopes?: readonly string[];
+}
+
 export type RotationResult =
   | {
       readonly kind: 'rotated';
       readonly userId: string;
       /** The login's Active Tenant after this rotation; null until one is chosen. */
       readonly activeTenant: ActiveTenantRef | null;
+      /** The Scopes granted to the chain's Application; empty for Sentinel's own logins. */
+      readonly scopes: readonly string[];
       readonly next: IssuedRefreshToken;
     }
   | { readonly kind: 'rejected' }
   /** Switching into a Suspended Tenant was refused; the token was not used. */
   | { readonly kind: 'tenant-suspended' }
+  /** options.scopes asked for a Scope the chain wasn't granted; the token was not used. */
+  | { readonly kind: 'scope-not-granted'; readonly notGranted: readonly string[] }
   | { readonly kind: 'reused'; readonly userId: string; readonly chainId: string };
 
 /**
@@ -86,13 +119,38 @@ export class RefreshTokenService {
   }
 
   /**
+   * Starts a chain for an Application inside the caller's transaction (Authorization Code flow with
+   * offline_access). Its tokens go to that client only, in the token response body; the cookie
+   * endpoints refuse them. Recorded by the caller, with the tokens issued alongside.
+   */
+  async startClientChainIn(tx: ScopedTransaction, start: ClientChainStart): Promise<StartedChain> {
+    const chain = await tx.refreshChain.create({
+      data: {
+        userId: start.userId,
+        applicationId: start.applicationId,
+        scopes: [...start.scopes],
+        amr: [...start.amr],
+        activeTenantId: start.activeTenant.tenantId,
+        activeMembershipId: start.activeTenant.membershipId,
+      },
+    });
+    const first = await this.issueInChain(tx, chain.id, start.activeTenant.tenantId);
+    return { chainId: chain.id, ...first };
+  }
+
+  /**
    * The User a refresh token belongs to, if the token is usable right now (unused, unexpired,
    * chain not revoked), without using it. Null otherwise; callers must then still call rotate()
    * so that a reused token revokes its chain.
    */
   async ownerOfUsable(token: string): Promise<string | null> {
     const found = await this.prisma.refreshToken.findFirst({
-      where: { tokenHash: hashOpaqueToken(token), usedAt: null, expiresAt: { gt: new Date() }, chain: { revokedAt: null } },
+      where: {
+        tokenHash: hashOpaqueToken(token),
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        chain: { revokedAt: null, applicationId: null },
+      },
       select: { chain: { select: { userId: true } } },
     });
     return found?.chain.userId ?? null;
@@ -121,9 +179,10 @@ export class RefreshTokenService {
   /**
    * Uses a refresh token once, returning its replacement in the same chain, or revokes the chain
    * if the token was already used. With switchTo, the login's Active Tenant changes as well, unless
-   * that Tenant is suspended. A suspended Active Tenant is dropped from the login.
+   * that Tenant is suspended. A suspended Active Tenant is dropped from the login. The token must
+   * belong to options.applicationId's chain (Sentinel's own when null).
    */
-  async rotate(token: string, switchTo?: ActiveTenantRef): Promise<RotationResult> {
+  async rotate(token: string, { switchTo, applicationId = null, scopes }: RotateOptions = {}): Promise<RotationResult> {
     const tokenHash = hashOpaqueToken(token);
     const result = await this.prisma.$transaction(async (tx): Promise<RotationResult> => {
       const tokenChain = await tx.refreshToken.findUnique({ where: { tokenHash }, select: { chainId: true } });
@@ -135,6 +194,8 @@ export class RefreshTokenService {
       // Re-read the token now that the chain is locked, so its state can't change under us.
       const current = await tx.refreshToken.findUnique({ where: { tokenHash } });
       if (!chain || !current || chain.revokedAt !== null) return { kind: 'rejected' };
+      // Bound to its client (RFC 6749 section 10.4): another client's token is refused, not used.
+      if (chain.applicationId !== applicationId) return { kind: 'rejected' };
 
       const now = new Date();
       if (current.usedAt !== null) {
@@ -145,6 +206,8 @@ export class RefreshTokenService {
         return { kind: 'reused', userId: chain.userId, chainId: chain.id };
       }
       if (current.expiresAt <= now) return { kind: 'rejected' };
+      const notGranted = (scopes ?? []).filter((scope) => !chain.scopes.includes(scope));
+      if (notGranted.length > 0) return { kind: 'scope-not-granted', notGranted };
 
       if (switchTo && (await isTenantSuspended(tx, switchTo.tenantId, { lock: true }))) return { kind: 'tenant-suspended' };
       // A login whose Active Tenant was suspended keeps going without it: no new token names that Tenant.
@@ -175,7 +238,7 @@ export class RefreshTokenService {
         );
       }
       const next = await this.issueInChain(tx, chain.id, activeTenant?.tenantId ?? null);
-      return { kind: 'rotated', userId: chain.userId, activeTenant, next };
+      return { kind: 'rotated', userId: chain.userId, activeTenant, scopes: chain.scopes, next };
     });
 
     if (result.kind === 'reused') {
@@ -191,9 +254,10 @@ export class RefreshTokenService {
   async revokeChainOf(token: string): Promise<void> {
     const found = await this.prisma.refreshToken.findUnique({
       where: { tokenHash: hashOpaqueToken(token) },
-      select: { chain: { select: { id: true, userId: true, activeTenantId: true } } },
+      select: { chain: { select: { id: true, userId: true, activeTenantId: true, applicationId: true } } },
     });
-    if (!found) return;
+    // An Application's chain is never in Sentinel's cookie, so logging out can't end it.
+    if (!found || found.chain.applicationId !== null) return;
     const { chain } = found;
     await this.prisma.$transaction(async (tx) => {
       if ((await this.revokeChains(tx, { id: chain.id }, new Date())) === 0) return;
@@ -207,6 +271,19 @@ export class RefreshTokenService {
    */
   revokeAllIn(tx: ScopedTransaction, userId: string): Promise<number> {
     return this.revokeChains(tx, { userId }, new Date());
+  }
+
+  /** Revokes one chain inside the caller's transaction, without an audit entry. True if it was live. */
+  async revokeChainIn(tx: ScopedTransaction, chainId: string): Promise<boolean> {
+    return (await this.revokeChains(tx, { id: chainId }, new Date())) > 0;
+  }
+
+  /**
+   * Revokes the User's chains issued to one Application inside the caller's transaction, without an
+   * audit entry (the caller records why). Returns how many were still live.
+   */
+  revokeClientChainsIn(tx: ScopedTransaction, userId: string, applicationId: string): Promise<number> {
+    return this.revokeChains(tx, { userId, applicationId }, new Date());
   }
 
   /** Revokes every chain the User holds (log out everywhere). Recorded in the platform chain. */

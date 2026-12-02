@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { errors, jwtVerify, SignJWT, type JWTPayload } from 'jose';
+import { errors, jwtVerify, SignJWT, type JWTHeaderParameters, type JWTPayload } from 'jose';
 import type { Env } from '../config/env';
 import { ACCESS_TOKEN_ALGORITHM, SigningKey } from './signing-key';
 
@@ -40,6 +40,46 @@ export interface IssuedApplicationToken {
   readonly jti: string;
 }
 
+/** A User's access token for an Application, from the Authorization Code flow. */
+export interface ClientAccessTokenSubject {
+  /** User ID */
+  readonly sub: string;
+  readonly tid: string;
+  readonly mid: string;
+  /** The Application's client ID: the token's aud. */
+  readonly clientId: string;
+  readonly scopes: readonly string[];
+}
+
+/** An OpenID Connect ID token's contents, bar iss, iat and exp. */
+export interface IdTokenSubject {
+  /** User ID */
+  readonly sub: string;
+  /** The Application's client ID: the token's aud. */
+  readonly clientId: string;
+  readonly authTime: Date;
+  readonly nonce: string | null;
+  readonly amr: readonly string[];
+  /** Present when the email Scope was granted. */
+  readonly email?: { readonly email: string; readonly verified: boolean };
+  /** Present when the profile Scope was granted. */
+  readonly name?: string;
+}
+
+/**
+ * RFC 9068's media type for access tokens issued to an Application. An ID token has the same aud
+ * and sub, so only this header tells the two apart: verify() demands it for every audience but
+ * Sentinel's own, so an ID token can never pass as an access token.
+ */
+const CLIENT_ACCESS_TOKEN_TYPE = 'at+jwt';
+
+interface SignOptions {
+  readonly subject: string;
+  readonly audience: string;
+  readonly jti?: string;
+  readonly typ?: string;
+}
+
 const MALFORMED = 'Malformed access token';
 const INVALID = 'Invalid or expired access token';
 
@@ -51,7 +91,9 @@ function optionalStringClaim(payload: JWTPayload, name: string): string | undefi
 }
 
 function toClaims(payload: JWTPayload): AccessTokenClaims {
-  const { sub, jti, iat, exp, pa } = payload;
+  const { sub, jti, iat, exp } = payload;
+  // Tokens for an Application carry no Platform Admin flag: they never reach Sentinel's own API.
+  const pa = payload.pa ?? false;
   // A Client Credentials token has no User: it never stands in for one.
   if (payload.client_id !== undefined) throw new UnauthorizedException('An access token for a User is required');
   if (
@@ -104,14 +146,40 @@ export class AccessTokenService {
     const claims: JWTPayload = { pa: subject.pa };
     if (subject.tid !== undefined) claims.tid = subject.tid;
     if (subject.mid !== undefined) claims.mid = subject.mid;
-    return this.sign(claims, subject.sub, randomUUID());
+    return this.sign(claims, { subject: subject.sub, audience: this.issuer, jti: randomUUID() });
   }
 
   /** An Application's own token (Client Credentials): no User, no Tenant and no Membership. */
   async issueApplicationToken(clientId: string, scopes: readonly string[]): Promise<IssuedApplicationToken> {
     const jti = randomUUID();
-    const token = await this.sign({ client_id: clientId, scope: scopes.join(' ') }, clientId, jti);
+    const token = await this.sign({ client_id: clientId, scope: scopes.join(' ') }, { subject: clientId, audience: this.issuer, jti });
     return { token, jti };
+  }
+
+  /**
+   * A User's access token for an Application (Authorization Code flow): aud is the client ID, so
+   * Sentinel's own API refuses it, and it names the Membership the User chose. No Platform Admin flag.
+   */
+  async issueClientAccessToken(subject: ClientAccessTokenSubject): Promise<IssuedApplicationToken> {
+    const jti = randomUUID();
+    const claims: JWTPayload = { scope: subject.scopes.join(' '), tid: subject.tid, mid: subject.mid };
+    const token = await this.sign(claims, { subject: subject.sub, audience: subject.clientId, jti, typ: CLIENT_ACCESS_TOKEN_TYPE });
+    return { token, jti };
+  }
+
+  /**
+   * An OpenID Connect ID token (Core section 2): proof for the Application of who logged in, when and
+   * how. It has no jti and is never accepted as an access token.
+   */
+  issueIdToken(subject: IdTokenSubject): Promise<string> {
+    const claims: JWTPayload = { auth_time: Math.floor(subject.authTime.getTime() / 1000), amr: [...subject.amr] };
+    if (subject.nonce !== null) claims.nonce = subject.nonce;
+    if (subject.email) {
+      claims.email = subject.email.email;
+      claims.email_verified = subject.email.verified;
+    }
+    if (subject.name !== undefined) claims.name = subject.name;
+    return this.sign(claims, { subject: subject.sub, audience: subject.clientId });
   }
 
   /**
@@ -119,34 +187,39 @@ export class AccessTokenService {
    * Sentinel itself). Throws 401 for anything else, including an Application's own token.
    */
   async verify(token: string, audiences: readonly string[] = [this.issuer]): Promise<AccessTokenClaims> {
-    return toClaims(await this.verifiedPayload(token, audiences));
+    const { payload, protectedHeader } = await this.verified(token, audiences);
+    if (payload.aud !== this.issuer && protectedHeader.typ !== CLIENT_ACCESS_TOKEN_TYPE) throw new UnauthorizedException(INVALID);
+    return toClaims(payload);
   }
 
   /** The claims of an Application's own token (Client Credentials). Throws 401 for anything else. */
   async verifyApplicationToken(token: string): Promise<ApplicationTokenClaims> {
-    return toApplicationClaims(await this.verifiedPayload(token, [this.issuer]));
+    return toApplicationClaims((await this.verified(token, [this.issuer])).payload);
   }
 
-  private async sign(claims: JWTPayload, subject: string, jti: string): Promise<string> {
-    return new SignJWT(claims)
-      .setProtectedHeader({ alg: ACCESS_TOKEN_ALGORITHM, typ: 'JWT', kid: await this.signingKey.keyId() })
+  private async sign(claims: JWTPayload, options: SignOptions): Promise<string> {
+    const jwt = new SignJWT(claims)
+      .setProtectedHeader({ alg: ACCESS_TOKEN_ALGORITHM, typ: options.typ ?? 'JWT', kid: await this.signingKey.keyId() })
       .setIssuer(this.issuer)
-      .setAudience(this.issuer)
-      .setSubject(subject)
-      .setJti(jti)
+      .setAudience(options.audience)
+      .setSubject(options.subject)
       .setIssuedAt()
-      .setExpirationTime(`${ACCESS_TOKEN_TTL_SECONDS}s`)
-      .sign(this.signingKey.privateKey);
+      .setExpirationTime(`${ACCESS_TOKEN_TTL_SECONDS}s`);
+    if (options.jti !== undefined) jwt.setJti(options.jti);
+    return jwt.sign(this.signingKey.privateKey);
   }
 
-  private async verifiedPayload(token: string, audiences: readonly string[]): Promise<JWTPayload> {
+  private async verified(
+    token: string,
+    audiences: readonly string[],
+  ): Promise<{ readonly payload: JWTPayload; readonly protectedHeader: JWTHeaderParameters }> {
     try {
-      const { payload } = await jwtVerify(token, this.signingKey.publicKey, {
+      const { payload, protectedHeader } = await jwtVerify(token, this.signingKey.publicKey, {
         algorithms: [ACCESS_TOKEN_ALGORITHM],
         issuer: this.issuer,
         audience: [...audiences],
       });
-      return payload;
+      return { payload, protectedHeader };
     } catch (error: unknown) {
       if (error instanceof errors.JOSEError) throw new UnauthorizedException(INVALID);
       throw error;

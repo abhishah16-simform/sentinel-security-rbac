@@ -1,8 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotImplementedException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { AuditLog } from '../audit/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopedPrisma } from '../prisma/scoped-prisma';
 import { type LoginSession, RefreshTokenService } from '../sessions/refresh-token.service';
 import { TenancyService, type TenantMembership } from '../tenancy/tenancy.service';
+import { isApplicationEnabledIn } from './application-enabled';
+import { AuthorizationCodeService } from './authorization-codes.service';
 import { type AuthorizationRequest, AuthorizationRequestValidator, errorRedirect, parseQueryString } from './authorization-request';
 import type { ConsentDecision } from './dto/authorization-step.dto';
 
@@ -27,7 +30,7 @@ export type AuthorizationStep =
       readonly tenantName: string;
       readonly scopes: readonly string[];
     }
-  /** Leave Sentinel for this URL: the Application's redirect URI with error= (or, later, code=). */
+  /** Leave Sentinel for this URL: the Application's redirect URI with code= or error=. */
   | { readonly step: 'redirect'; readonly redirect: string };
 
 /** Answered when the refresh cookie is missing or no longer usable: the page then shows the login form. */
@@ -46,6 +49,8 @@ export class OAuthLoginService {
     private readonly tenancy: TenancyService,
     private readonly scoped: ScopedPrisma,
     private readonly prisma: PrismaService,
+    private readonly codes: AuthorizationCodeService,
+    private readonly audit: AuditLog,
   ) {}
 
   async step(
@@ -70,6 +75,14 @@ export class OAuthLoginService {
     const membership = await this.chosenMembership(session, request, tenantId);
 
     if (decision === 'deny') {
+      await this.audit.record({
+        tenantId: membership.tenantId,
+        eventType: 'oauth.authorization_denied',
+        actorUserId: session.userId,
+        target: { type: 'application', id: request.application.id },
+        applicationId: request.application.id,
+        payload: { membershipId: membership.membershipId, scope: request.scopes.join(' ') },
+      });
       return { step: 'redirect', redirect: errorRedirect(request.redirectUri, 'access_denied', 'The User did not consent', request.state) };
     }
     if (decision === 'approve') {
@@ -77,12 +90,15 @@ export class OAuthLoginService {
     } else if (request.forceConsent || !(await this.hasConsent(session.userId, request))) {
       return { step: 'consent', applicationName: request.application.name, tenantName: membership.tenantName, scopes: request.scopes };
     }
-    return this.authorized();
-  }
-
-  /** The request is authorized: the User, Tenant and Scopes are settled. Issuing the code comes next. */
-  private authorized(): AuthorizationStep {
-    throw new NotImplementedException('Authorization codes are not issued yet');
+    // Authorized: the User, Membership and Scopes are settled, so the code can be issued.
+    const redirect = await this.codes.issue(request, {
+      userId: session.userId,
+      membershipId: membership.membershipId,
+      tenantId: membership.tenantId,
+      authTime: session.authTime,
+      amr: session.amr,
+    });
+    return { step: 'redirect', redirect };
   }
 
   /** True when the User's Consent for the Application covers every requested Scope. */
@@ -97,15 +113,26 @@ export class OAuthLoginService {
   /**
    * Records the User's approval of the requested Scopes. A Consent already on file is widened, never
    * narrowed: approving fewer Scopes later doesn't withdraw the others. One statement, so two
-   * approvals at once can't lose either's Scopes.
+   * approvals at once can't lose either's Scopes. A Consent is the User's across Tenants, so it is
+   * recorded in the platform chain.
    */
   private async storeConsent(userId: string, request: AuthorizationRequest): Promise<void> {
     const scopes = [...request.scopes];
-    await this.prisma.$executeRaw`
-      INSERT INTO consents (id, "userId", "applicationId", scopes, "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), ${userId}::uuid, ${request.application.id}::uuid, ${scopes}::text[], now(), now())
-      ON CONFLICT ("userId", "applicationId") DO UPDATE
-      SET scopes = ARRAY(SELECT DISTINCT unnest(consents.scopes || EXCLUDED.scopes) ORDER BY 1), "updatedAt" = now()`;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO consents (id, "userId", "applicationId", scopes, "createdAt", "updatedAt")
+        VALUES (gen_random_uuid(), ${userId}::uuid, ${request.application.id}::uuid, ${scopes}::text[], now(), now())
+        ON CONFLICT ("userId", "applicationId") DO UPDATE
+        SET scopes = ARRAY(SELECT DISTINCT unnest(consents.scopes || EXCLUDED.scopes) ORDER BY 1), "updatedAt" = now()`;
+      await this.audit.recordIn(tx, {
+        tenantId: null,
+        eventType: 'oauth.consent_granted',
+        actorUserId: userId,
+        target: { type: 'application', id: request.application.id },
+        applicationId: request.application.id,
+        payload: { scope: scopes.join(' ') },
+      });
+    });
   }
 
   /** The User's Tenants that are not suspended and have the Application enabled, in Membership order. */
@@ -130,12 +157,6 @@ export class OAuthLoginService {
 
   private async isUsable(membership: TenantMembership, request: AuthorizationRequest): Promise<boolean> {
     if (membership.suspended) return false;
-    const enablement = await this.scoped.inTenant(membership.tenantId, (tx) =>
-      tx.enablement.findUnique({
-        where: { tenantId_applicationId: { tenantId: membership.tenantId, applicationId: request.application.id } },
-        select: { disabledAt: true },
-      }),
-    );
-    return enablement !== null && enablement.disabledAt === null;
+    return this.scoped.inTenant(membership.tenantId, (tx) => isApplicationEnabledIn(tx, membership.tenantId, request.application.id));
   }
 }

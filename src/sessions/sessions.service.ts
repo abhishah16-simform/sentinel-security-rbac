@@ -96,8 +96,7 @@ export class SessionsService {
     if (!membership) throw new ForbiddenException('You are not a member of that Tenant.');
 
     const result = await this.refreshTokens.rotate(refreshToken, {
-      tenantId: membership.tenantId,
-      membershipId: membership.membershipId,
+      switchTo: { tenantId: membership.tenantId, membershipId: membership.membershipId },
     });
     // 403, not 401: the login itself is fine and keeps its refresh token.
     if (result.kind === 'tenant-suspended') throw new ForbiddenException(TENANT_SUSPENDED_MESSAGE);

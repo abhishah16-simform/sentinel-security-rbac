@@ -19,8 +19,9 @@ export class OAuthLoginController {
   /**
    * The next step of an authorization request: the Tenant picker; with tenantId, the consent page
    * (skipped when a stored Consent covers the Scopes, unless prompt=consent); with a decision as
-   * well, approving stores the Consent and denying redirects with access_denied. 401 when the User must log in first; 400 for a request that names an unknown client or redirect
-   * URI; a redirect step for any other invalid request.
+   * well, approving stores the Consent and denying redirects with access_denied. Once consented, a
+   * redirect step carrying the authorization code. 401 when the User must log in first; 400 for a
+   * request that names an unknown client or redirect URI; a redirect step for any other invalid request.
    */
   @Post('authorize')
   @HttpCode(HttpStatus.OK)

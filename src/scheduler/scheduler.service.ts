@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AccessReviewClosing } from '../access-reviews/access-review-closing';
 import { RoleAssignmentExpiry } from '../access-rules/role-assignment-expiry';
+import { AuthorizationCodeService } from '../authorization-server/authorization-codes.service';
 import { RateLimitCounters } from '../rate-limiting/rate-limit-counters';
 
 /**
@@ -18,6 +19,7 @@ export class SchedulerService {
     private readonly expiry: RoleAssignmentExpiry,
     private readonly reviews: AccessReviewClosing,
     private readonly rateLimitCounters: RateLimitCounters,
+    private readonly authorizationCodes: AuthorizationCodeService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE, { name: 'sentinel-minutely' })
@@ -36,6 +38,9 @@ export class SchedulerService {
         if (closed > 0) this.logger.log(`Closed ${closed} Access Review(s) past their due date`);
       });
       await this.run('Deleting ended rate limit windows', () => this.rateLimitCounters.deleteExpired());
+      await this.run('Deleting expired authorization codes', async () => {
+        await this.authorizationCodes.deleteExpired();
+      });
     } finally {
       this.running = false;
     }

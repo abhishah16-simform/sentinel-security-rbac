@@ -169,6 +169,62 @@
     showMessage(message, 'Two-step verification is off.', 'success');
   });
 
+  // What each OIDC Scope lets an Application have, as the consent page words it.
+  const SCOPE_TEXT = {
+    openid: 'Know who you are',
+    profile: 'See your name',
+    email: 'See your email address',
+    offline_access: 'Stay logged in',
+  };
+
+  async function showConsents() {
+    const consents = await Sentinel.api('/v1/me/consents');
+    const list = document.getElementById('consent-list');
+    document.getElementById('consents-empty').hidden = consents.length > 0;
+    list.replaceChildren.apply(
+      list,
+      consents.map(function (consent) {
+        const li = document.createElement('li');
+        const head = document.createElement('div');
+        head.className = 'schema-head';
+        const name = document.createElement('strong');
+        name.textContent = consent.applicationName;
+        const withdraw = document.createElement('button');
+        withdraw.type = 'button';
+        withdraw.className = 'secondary small';
+        withdraw.textContent = 'Withdraw';
+        withdraw.addEventListener('click', async function () {
+          const prompt = 'Withdraw your consent for ' + consent.applicationName + '? It is logged out of your account.';
+          if (!window.confirm(prompt)) return;
+          withdraw.disabled = true;
+          try {
+            await Sentinel.api('/v1/me/consents/' + encodeURIComponent(consent.applicationId), { method: 'DELETE' });
+            showMessage(message, 'Consent withdrawn for ' + consent.applicationName + '.', 'success');
+            await showConsents();
+          } catch (error) {
+            withdraw.disabled = false;
+            showMessage(message, error.message, 'error');
+          }
+        });
+        head.append(name, withdraw);
+        const scopes = document.createElement('div');
+        scopes.className = 'chips';
+        consent.scopes.forEach(function (scope) {
+          const chip = document.createElement('span');
+          chip.className = 'chip plain';
+          chip.textContent = SCOPE_TEXT[scope] || scope;
+          chip.title = scope;
+          scopes.append(chip);
+        });
+        const since = document.createElement('span');
+        since.className = 'hint';
+        since.textContent = 'Allowed since ' + new Date(consent.grantedAt).toLocaleDateString();
+        li.append(head, scopes, since);
+        return li;
+      }),
+    );
+  }
+
   async function showAccount() {
     if (!(await Sentinel.resume())) {
       showLoggedOut();
@@ -211,6 +267,7 @@
         resend.disabled = false;
       }
     };
+    await showConsents();
     loading.hidden = true;
     loggedIn.hidden = false;
     if (window.location.hash === '#profile') document.getElementById('profile').scrollIntoView();
