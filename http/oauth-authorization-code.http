@@ -1,0 +1,27 @@
+# OIDC Authorization Code flow with PKCE (ticket 21).
+# Register a public client with redirect URI http://localhost:5173/callback and the Scopes
+# openid profile email offline_access first (http/platform-applications.http).
+# code_challenge below is BASE64URL(SHA-256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")), RFC 7636 appendix B.
+
+@baseUrl = http://localhost:9800
+@clientId = paste-client-id
+@redirectUri = http%3A%2F%2Flocalhost%3A5173%2Fcallback
+@codeChallenge = E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+
+### Authorize: 302 to Sentinel's hosted page (/oauth-authorize.html) with the same parameters
+GET {{baseUrl}}/v1/oauth/authorize?response_type=code&client_id={{clientId}}&redirect_uri={{redirectUri}}&scope=openid%20profile%20email%20offline_access&state=xyz&nonce=n-0S6_WzA2Mj&code_challenge={{codeChallenge}}&code_challenge_method=S256
+
+### Unknown client: 400 error page, never redirected
+GET {{baseUrl}}/v1/oauth/authorize?response_type=code&client_id=nope&redirect_uri={{redirectUri}}
+
+### Unregistered redirect URI: 400 error page, never redirected
+GET {{baseUrl}}/v1/oauth/authorize?response_type=code&client_id={{clientId}}&redirect_uri=https%3A%2F%2Fevil.example.com%2F
+
+### plain PKCE: 302 to the redirect URI with error=invalid_request and state=xyz
+GET {{baseUrl}}/v1/oauth/authorize?response_type=code&client_id={{clientId}}&redirect_uri={{redirectUri}}&scope=openid&state=xyz&code_challenge={{codeChallenge}}&code_challenge_method=plain
+
+### response_type=token: 302 with error=unsupported_response_type
+GET {{baseUrl}}/v1/oauth/authorize?response_type=token&client_id={{clientId}}&redirect_uri={{redirectUri}}&state=xyz
+
+### An Application Scope: 302 with error=invalid_scope
+GET {{baseUrl}}/v1/oauth/authorize?response_type=code&client_id={{clientId}}&redirect_uri={{redirectUri}}&scope=openid%20access-check&state=xyz&code_challenge={{codeChallenge}}&code_challenge_method=S256
