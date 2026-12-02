@@ -48,3 +48,20 @@ Cookie: sentinel_refresh={{refreshToken}}
 Content-Type: application/json
 
 { "request": "{{request}}", "tenantId": "{{tenantId}}" }
+
+### Consent: approve stores (or widens) the Consent for (User, Application, Scopes). A covered request
+###    then skips the consent page unless prompt=consent.
+POST {{baseUrl}}/v1/auth/refresh/oauth/authorize
+Origin: {{baseUrl}}
+Cookie: sentinel_refresh={{refreshToken}}
+Content-Type: application/json
+
+{ "request": "{{request}}", "tenantId": "{{tenantId}}", "decision": "approve" }
+
+### Deny: a redirect step back to the Application with error=access_denied and the state
+POST {{baseUrl}}/v1/auth/refresh/oauth/authorize
+Origin: {{baseUrl}}
+Cookie: sentinel_refresh={{refreshToken}}
+Content-Type: application/json
+
+{ "request": "{{request}}", "tenantId": "{{tenantId}}", "decision": "deny" }

@@ -1,8 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotImplementedException, UnauthorizedException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
 import { ScopedPrisma } from '../prisma/scoped-prisma';
 import { type LoginSession, RefreshTokenService } from '../sessions/refresh-token.service';
 import { TenancyService, type TenantMembership } from '../tenancy/tenancy.service';
-import { type AuthorizationRequest, AuthorizationRequestValidator, parseQueryString } from './authorization-request';
+import { type AuthorizationRequest, AuthorizationRequestValidator, errorRedirect, parseQueryString } from './authorization-request';
+import type { ConsentDecision } from './dto/authorization-step.dto';
 
 /** A Tenant the User may log in to the Application through. */
 export interface TenantChoice {
@@ -43,9 +45,15 @@ export class OAuthLoginService {
     private readonly refreshTokens: RefreshTokenService,
     private readonly tenancy: TenancyService,
     private readonly scoped: ScopedPrisma,
+    private readonly prisma: PrismaService,
   ) {}
 
-  async step(refreshToken: string | undefined, rawRequest: string, tenantId: string | undefined): Promise<AuthorizationStep> {
+  async step(
+    refreshToken: string | undefined,
+    rawRequest: string,
+    tenantId: string | undefined,
+    decision: ConsentDecision | undefined,
+  ): Promise<AuthorizationStep> {
     const outcome = await this.validator.validate(parseQueryString(rawRequest));
     if (outcome.kind === 'error-page') throw new BadRequestException(outcome.description);
     if (outcome.kind === 'redirect-error') return { step: 'redirect', redirect: outcome.redirect };
@@ -55,11 +63,49 @@ export class OAuthLoginService {
     if (!session) throw new UnauthorizedException(LOGIN_REQUIRED_MESSAGE);
 
     if (tenantId === undefined) {
+      if (decision !== undefined) throw new BadRequestException('Choose a Tenant before answering the consent page');
       const tenants = await this.tenantChoices(session, request);
       return { step: 'choose-tenant', applicationName: request.application.name, tenants };
     }
     const membership = await this.chosenMembership(session, request, tenantId);
-    return { step: 'consent', applicationName: request.application.name, tenantName: membership.tenantName, scopes: request.scopes };
+
+    if (decision === 'deny') {
+      return { step: 'redirect', redirect: errorRedirect(request.redirectUri, 'access_denied', 'The User did not consent', request.state) };
+    }
+    if (decision === 'approve') {
+      await this.storeConsent(session.userId, request);
+    } else if (request.forceConsent || !(await this.hasConsent(session.userId, request))) {
+      return { step: 'consent', applicationName: request.application.name, tenantName: membership.tenantName, scopes: request.scopes };
+    }
+    return this.authorized();
+  }
+
+  /** The request is authorized: the User, Tenant and Scopes are settled. Issuing the code comes next. */
+  private authorized(): AuthorizationStep {
+    throw new NotImplementedException('Authorization codes are not issued yet');
+  }
+
+  /** True when the User's Consent for the Application covers every requested Scope. */
+  private async hasConsent(userId: string, request: AuthorizationRequest): Promise<boolean> {
+    const consent = await this.prisma.consent.findUnique({
+      where: { userId_applicationId: { userId, applicationId: request.application.id } },
+      select: { scopes: true },
+    });
+    return consent !== null && request.scopes.every((scope) => consent.scopes.includes(scope));
+  }
+
+  /**
+   * Records the User's approval of the requested Scopes. A Consent already on file is widened, never
+   * narrowed: approving fewer Scopes later doesn't withdraw the others. One statement, so two
+   * approvals at once can't lose either's Scopes.
+   */
+  private async storeConsent(userId: string, request: AuthorizationRequest): Promise<void> {
+    const scopes = [...request.scopes];
+    await this.prisma.$executeRaw`
+      INSERT INTO consents (id, "userId", "applicationId", scopes, "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), ${userId}::uuid, ${request.application.id}::uuid, ${scopes}::text[], now(), now())
+      ON CONFLICT ("userId", "applicationId") DO UPDATE
+      SET scopes = ARRAY(SELECT DISTINCT unnest(consents.scopes || EXCLUDED.scopes) ORDER BY 1), "updatedAt" = now()`;
   }
 
   /** The User's Tenants that are not suspended and have the Application enabled, in Membership order. */

@@ -12,6 +12,15 @@
   const consentStep = document.getElementById('consent-step');
   const sections = [loginForm, mfaForm, tenantStep, consentStep, document.getElementById('forgot-link')];
   let mfaToken = null;
+  let chosenTenantId = null;
+
+  // What each OIDC Scope lets the Application have, in the User's words.
+  const SCOPE_TEXT = {
+    openid: 'Know who you are when you log in',
+    profile: 'See your name',
+    email: 'See your email address and whether it is verified',
+    offline_access: 'Stay logged in when you are not using it',
+  };
 
   function showOnly(visible) {
     sections.forEach(function (section) {
@@ -95,17 +104,23 @@
       list,
       result.scopes.map(function (scope) {
         const li = document.createElement('li');
-        li.textContent = scope;
+        li.textContent = SCOPE_TEXT[scope] || scope;
         return li;
       }),
     );
   }
 
-  // Posts the request (and the Tenant, once picked) and shows whatever step the server answers with.
-  async function next(tenantId) {
+  // Posts the request (and the Tenant and consent decision, once given) and shows whatever step the
+  // server answers with.
+  async function next(tenantId, decision) {
+    chosenTenantId = tenantId || null;
     let result;
     try {
-      result = await Sentinel.postJson('/v1/auth/refresh/oauth/authorize', { request: request, tenantId: tenantId });
+      result = await Sentinel.postJson('/v1/auth/refresh/oauth/authorize', {
+        request: request,
+        tenantId: tenantId,
+        decision: decision,
+      });
     } catch (error) {
       if (error.status === 401) return showLogin();
       if (error.status === 403) return showMessage(message, error.message, 'error');
@@ -136,6 +151,16 @@
       throw error;
     }
     await next();
+  });
+
+  ['approve', 'deny'].forEach(function (decision) {
+    const button = document.getElementById(decision);
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      next(chosenTenantId, decision).finally(function () {
+        button.disabled = false;
+      });
+    });
   });
 
   document.getElementById('resend-code').addEventListener('click', async function () {
