@@ -41,7 +41,7 @@ export interface IssuedApplicationToken {
 }
 
 /** A User's access token for an Application, from the Authorization Code flow. */
-export interface ClientAccessTokenSubject {
+export interface ApplicationUserTokenSubject {
   /** User ID */
   readonly sub: string;
   readonly tid: string;
@@ -71,7 +71,7 @@ export interface IdTokenSubject {
  * and sub, so only this header tells the two apart: verify() demands it for every audience but
  * Sentinel's own, so an ID token can never pass as an access token.
  */
-const CLIENT_ACCESS_TOKEN_TYPE = 'at+jwt';
+const APPLICATION_ACCESS_TOKEN_TYPE = 'at+jwt';
 
 interface SignOptions {
   readonly subject: string;
@@ -160,10 +160,10 @@ export class AccessTokenService {
    * A User's access token for an Application (Authorization Code flow): aud is the client ID, so
    * Sentinel's own API refuses it, and it names the Membership the User chose. No Platform Admin flag.
    */
-  async issueClientAccessToken(subject: ClientAccessTokenSubject): Promise<IssuedApplicationToken> {
+  async issueUserTokenForApplication(subject: ApplicationUserTokenSubject): Promise<IssuedApplicationToken> {
     const jti = randomUUID();
     const claims: JWTPayload = { scope: subject.scopes.join(' '), tid: subject.tid, mid: subject.mid };
-    const token = await this.sign(claims, { subject: subject.sub, audience: subject.clientId, jti, typ: CLIENT_ACCESS_TOKEN_TYPE });
+    const token = await this.sign(claims, { subject: subject.sub, audience: subject.clientId, jti, typ: APPLICATION_ACCESS_TOKEN_TYPE });
     return { token, jti };
   }
 
@@ -188,7 +188,7 @@ export class AccessTokenService {
    */
   async verify(token: string, audiences: readonly string[] = [this.issuer]): Promise<AccessTokenClaims> {
     const { payload, protectedHeader } = await this.verified(token, audiences);
-    if (payload.aud !== this.issuer && protectedHeader.typ !== CLIENT_ACCESS_TOKEN_TYPE) throw new UnauthorizedException(INVALID);
+    if (payload.aud !== this.issuer && protectedHeader.typ !== APPLICATION_ACCESS_TOKEN_TYPE) throw new UnauthorizedException(INVALID);
     return toClaims(payload);
   }
 

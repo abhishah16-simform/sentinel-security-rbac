@@ -1,18 +1,18 @@
 import { Body, Controller, Header, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { CookieOriginGuard } from '../applications/cookie-origin.guard';
 import { RateLimit } from '../rate-limiting/rate-limit.decorator';
 import { readRefreshCookie } from '../sessions/refresh-cookie';
 import { AuthorizationStepDto } from './dto/authorization-step.dto';
 import { type AuthorizationStep, OAuthLoginService } from './oauth-login.service';
+import { SentinelOriginGuard } from './sentinel-origin.guard';
 
 /**
  * The form posts of Sentinel's hosted OAuth pages. They use the refresh cookie as the session, so
- * they live under its path (/v1/auth/refresh) and check Origin like every cookie endpoint.
+ * they live under its path (/v1/auth/refresh). Only Sentinel's own page may post them (Origin).
  */
 @Controller('auth/refresh/oauth')
 @RateLimit('console')
-@UseGuards(CookieOriginGuard)
+@UseGuards(SentinelOriginGuard)
 export class OAuthLoginController {
   constructor(private readonly login: OAuthLoginService) {}
 

@@ -29,7 +29,12 @@ export type AuthorizeOutcome =
   /** The client or redirect URI can't be trusted: show an error page and never redirect (section 4.1.2.1). */
   | { readonly kind: 'error-page'; readonly description: string }
   /** Any other problem: redirect back to the (verified) redirect URI with error= (section 4.1.2.1). */
-  | { readonly kind: 'redirect-error'; readonly redirect: string };
+  | {
+      readonly kind: 'redirect-error';
+      readonly redirect: string;
+      readonly error: AuthorizeErrorCode;
+      readonly application: ApplicationSummary;
+    };
 
 /** Long enough for any real state or nonce; anything longer is refused rather than echoed back. */
 const MAX_STATE_LENGTH = 500;
@@ -113,7 +118,12 @@ export class AuthorizationRequestValidator {
       return { kind: 'valid', request: this.checkParameters(query, application, redirectUri, state) };
     } catch (error) {
       if (!(error instanceof RedirectableError)) throw error;
-      return { kind: 'redirect-error', redirect: errorRedirect(redirectUri, error.error, error.description, state) };
+      return {
+        kind: 'redirect-error',
+        redirect: errorRedirect(redirectUri, error.error, error.description, state),
+        error: error.error,
+        application,
+      };
     }
   }
 

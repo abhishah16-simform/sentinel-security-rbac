@@ -6,12 +6,12 @@ import { generateOpaqueToken, hashOpaqueToken } from '../common/opaque-token';
 import { isTenantSuspended } from '../common/tenant-suspended';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopedPrisma } from '../prisma/scoped-prisma';
-import { RefreshTokenService, type StartedChain } from '../sessions/refresh-token.service';
+import { REFRESH_TOKEN_TTL_MS, RefreshTokenService, type StartedChain } from '../sessions/refresh-token.service';
 import { isApplicationEnabledIn } from './application-enabled';
 import type { AuthorizationRequest } from './authorization-request';
 
 /** How long an authorization code can be exchanged for tokens. */
-export const AUTHORIZATION_CODE_TTL_MS = 60 * 1000;
+const AUTHORIZATION_CODE_TTL_MS = 60 * 1000;
 
 /** Who a code is issued to: the logged-in User, their chosen Membership, and how they authenticated. */
 export interface CodeHolder {
@@ -147,7 +147,7 @@ export class AuthorizationCodeService {
 
       const activeTenant = { tenantId: code.membershipTenantId, membershipId: code.membershipId };
       const refreshToken = code.scopes.includes('offline_access')
-        ? await this.refreshTokens.startClientChainIn(tx, {
+        ? await this.refreshTokens.startApplicationChainIn(tx, {
             userId: code.userId,
             applicationId: application.id,
             scopes: code.scopes,
@@ -175,9 +175,21 @@ export class AuthorizationCodeService {
     });
   }
 
-  /** Deletes codes past their expiry, used or not (the Scheduler). Returns how many. */
+  /**
+   * Deletes expired codes (the Scheduler). An unused one goes at once; a used one is kept until any
+   * refresh chain it issued has expired as well, so presenting it again still revokes that chain.
+   * Returns how many were deleted.
+   */
   async deleteExpired(): Promise<number> {
-    const { count } = await this.prisma.authorizationCode.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    const now = Date.now();
+    const { count } = await this.prisma.authorizationCode.deleteMany({
+      where: {
+        OR: [
+          { usedAt: null, expiresAt: { lt: new Date(now) } },
+          { usedAt: { not: null }, expiresAt: { lt: new Date(now - REFRESH_TOKEN_TTL_MS) } },
+        ],
+      },
+    });
     return count;
   }
 }

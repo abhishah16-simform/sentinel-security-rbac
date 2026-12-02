@@ -43,7 +43,7 @@ export interface IssuedRefreshToken {
 }
 
 /** What an Application's refresh chain starts from: a redeemed authorization code. */
-export interface ClientChainStart {
+export interface ApplicationChainStart {
   readonly userId: string;
   readonly applicationId: string;
   readonly scopes: readonly string[];
@@ -123,7 +123,7 @@ export class RefreshTokenService {
    * offline_access). Its tokens go to that client only, in the token response body; the cookie
    * endpoints refuse them. Recorded by the caller, with the tokens issued alongside.
    */
-  async startClientChainIn(tx: ScopedTransaction, start: ClientChainStart): Promise<StartedChain> {
+  async startApplicationChainIn(tx: ScopedTransaction, start: ApplicationChainStart): Promise<StartedChain> {
     const chain = await tx.refreshChain.create({
       data: {
         userId: start.userId,
@@ -282,7 +282,7 @@ export class RefreshTokenService {
    * Revokes the User's chains issued to one Application inside the caller's transaction, without an
    * audit entry (the caller records why). Returns how many were still live.
    */
-  revokeClientChainsIn(tx: ScopedTransaction, userId: string, applicationId: string): Promise<number> {
+  revokeApplicationChainsIn(tx: ScopedTransaction, userId: string, applicationId: string): Promise<number> {
     return this.revokeChains(tx, { userId, applicationId }, new Date());
   }
 

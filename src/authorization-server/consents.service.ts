@@ -51,7 +51,7 @@ export class ConsentsService {
       // Codes first: deleting one being exchanged waits for that exchange to commit, so the revoke
       // below then sees any refresh chain it started.
       await tx.authorizationCode.deleteMany({ where: { userId, applicationId, usedAt: null } });
-      const revoked = await this.refreshTokens.revokeClientChainsIn(tx, userId, applicationId);
+      const revoked = await this.refreshTokens.revokeApplicationChainsIn(tx, userId, applicationId);
       await this.audit.recordIn(tx, {
         tenantId: null,
         eventType: 'oauth.consent_withdrawn',

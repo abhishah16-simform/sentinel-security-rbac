@@ -211,7 +211,7 @@ export class OAuthTokenService {
 
   /** A User's tokens for the Application, recorded in the Membership's Tenant chain. */
   private async issueUserTokens(application: ApplicationSummary, grant: UserTokenGrant): Promise<TokenResponse> {
-    const access = await this.accessTokens.issueClientAccessToken({
+    const access = await this.accessTokens.issueUserTokenForApplication({
       sub: grant.userId,
       tid: grant.tenantId,
       mid: grant.membershipId,

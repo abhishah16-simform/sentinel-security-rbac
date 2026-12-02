@@ -12,7 +12,7 @@ export function toOrigin(value: string): string | null {
 }
 
 /** The origin a browser says the request came from: Origin, else Referer's; null if neither ("null" counts as neither). */
-function requestOrigin(req: Request): string | null {
+export function requestOrigin(req: Request): string | null {
   const header = req.get('Origin') ?? req.get('Referer');
   return header === undefined ? null : toOrigin(header);
 }

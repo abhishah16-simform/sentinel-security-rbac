@@ -13,6 +13,7 @@ import { OAuthLoginController } from './oauth-login.controller';
 import { OAuthLoginService } from './oauth-login.service';
 import { OAuthTokenService } from './oauth-token.service';
 import { OAuthController } from './oauth.controller';
+import { SentinelOriginGuard } from './sentinel-origin.guard';
 
 /**
  * Sentinel as an OAuth 2.0 authorization server: the authorize and token endpoints, the hosted login
@@ -22,7 +23,7 @@ import { OAuthController } from './oauth.controller';
 @Module({
   imports: [AccessTokenModule, ApplicationsModule, AuditModule, IdentityModule, SessionsModule, TenancyModule],
   controllers: [OAuthController, OAuthLoginController, ConsentsController],
-  providers: [OAuthTokenService, AuthorizationRequestValidator, OAuthLoginService, AuthorizationCodeService, ConsentsService],
+  providers: [OAuthTokenService, AuthorizationRequestValidator, OAuthLoginService, AuthorizationCodeService, ConsentsService, SentinelOriginGuard],
   exports: [AuthorizationCodeService],
 })
 export class AuthorizationServerModule {}

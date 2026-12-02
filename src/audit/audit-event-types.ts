@@ -78,6 +78,8 @@ export const AUDIT_EVENT_TYPES = {
   'oauth.consent_granted': 'Gave Consent to Application',
   'oauth.consent_withdrawn': 'Withdrew Consent from Application',
   'oauth.authorization_denied': 'Refused Application authorization',
+  /** No actor: an authorization request the authorize endpoint refused, in the platform chain. */
+  'oauth.authorize_refused': 'Refused authorization request',
   'oauth.code_issued': 'Issued authorization code',
   'oauth.code_reused': 'Reused authorization code',
   'oauth.user_tokens_issued': 'Issued tokens to Application',

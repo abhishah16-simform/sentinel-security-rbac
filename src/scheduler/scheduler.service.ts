@@ -39,7 +39,8 @@ export class SchedulerService {
       });
       await this.run('Deleting ended rate limit windows', () => this.rateLimitCounters.deleteExpired());
       await this.run('Deleting expired authorization codes', async () => {
-        await this.authorizationCodes.deleteExpired();
+        const deleted = await this.authorizationCodes.deleteExpired();
+        if (deleted > 0) this.logger.log(`Deleted ${deleted} expired authorization code(s)`);
       });
     } finally {
       this.running = false;
