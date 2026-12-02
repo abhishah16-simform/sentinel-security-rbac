@@ -27,6 +27,16 @@ function sessionEvent(
   return { tenantId, eventType, actorUserId: chain.userId, target: { type: 'session', id: chain.id }, payload };
 }
 
+/** A login a usable refresh cookie belongs to, for the hosted OAuth pages, which use it as their session. */
+export interface LoginSession {
+  readonly chainId: string;
+  readonly userId: string;
+  /** When the User logged in (the OIDC auth_time). */
+  readonly authTime: Date;
+  /** How they logged in, as OIDC amr values. */
+  readonly amr: readonly string[];
+}
+
 export interface IssuedRefreshToken {
   readonly token: string;
   readonly expiresAt: Date;
@@ -62,14 +72,15 @@ export class RefreshTokenService {
 
   /**
    * Starts a new chain for a completed login inside the caller's transaction and returns its first
-   * token. Records the login, noting whether an MFA code was checked.
+   * token. Records the login, noting whether an MFA code was checked, and keeps how the User
+   * authenticated as OIDC amr values for ID tokens.
    */
   async startChainIn(
     tx: ScopedTransaction,
     userId: string,
     { mfa }: { readonly mfa: boolean },
   ): Promise<IssuedRefreshToken> {
-    const chain = await tx.refreshChain.create({ data: { userId } });
+    const chain = await tx.refreshChain.create({ data: { userId, amr: mfa ? ['pwd', 'mfa'] : ['pwd'] } });
     await this.audit.recordIn(tx, sessionEvent(chain, null, 'auth.login_succeeded', { mfa }));
     return this.issueInChain(tx, chain.id, null);
   }
@@ -85,6 +96,26 @@ export class RefreshTokenService {
       select: { chain: { select: { userId: true } } },
     });
     return found?.chain.userId ?? null;
+  }
+
+  /**
+   * The Sentinel login a refresh token belongs to, if the token is usable right now, without using
+   * it: the hosted OAuth pages treat the refresh cookie as their session. Null otherwise, and for a
+   * chain issued to an Application, whose tokens never belong in Sentinel's cookie.
+   */
+  async sessionOfUsable(token: string): Promise<LoginSession | null> {
+    const found = await this.prisma.refreshToken.findFirst({
+      where: {
+        tokenHash: hashOpaqueToken(token),
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        chain: { revokedAt: null, applicationId: null },
+      },
+      select: { chain: { select: { id: true, userId: true, createdAt: true, amr: true } } },
+    });
+    if (!found) return null;
+    const { chain } = found;
+    return { chainId: chain.id, userId: chain.userId, authTime: chain.createdAt, amr: chain.amr };
   }
 
   /**

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Log in · SENTINEL</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div class="auth-shell">
+      <aside class="auth-aside" id="auth-aside" aria-hidden="true"></aside>
+      <main class="auth-main">
+        <div class="auth-card">
+          <a class="brand" href="/"><span class="brand-mark"><i data-icon="shield"></i></span>SENTINEL</a>
+          <h1 id="title">Log in</h1>
+          <p class="subtitle" id="subtitle">Checking your session…</p>
+
+          <form id="login-form" class="form" hidden>
+            <label>Email <input name="email" type="email" autocomplete="username" required maxlength="254" placeholder="you@company.com" /></label>
+            <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="128" placeholder="••••••••••••" /></label>
+            <button type="submit">Log in</button>
+          </form>
+          <form id="mfa-form" class="form" hidden>
+            <p class="hint">We emailed you a 6-digit code. It expires in 10 minutes.</p>
+            <label>Code
+              <input name="code" inputmode="numeric" autocomplete="one-time-code" required pattern="\d{6}" maxlength="6" placeholder="123456" />
+            </label>
+            <button type="submit">Verify and log in</button>
+            <button type="button" class="ghost" id="resend-code">Email me a new code</button>
+          </form>
+
+          <section id="tenant-step" hidden>
+            <ul id="tenant-list" class="status tenant-list"></ul>
+          </section>
+
+          <section id="consent-step" hidden>
+            <ul id="scope-list" class="status"></ul>
+          </section>
+
+          <p id="message" class="message" role="alert" hidden></p>
+          <p class="links" id="forgot-link" hidden><a href="/forgot-password.html">Forgot your password?</a></p>
+        </div>
+        <p class="auth-legal">Protected by SENTINEL · Tenant data is isolated with row-level security</p>
+      </main>
+    </div>
+    <script src="/icons.js"></script>
+    <script src="/auth.js"></script>
+    <script src="/forms.js"></script>
+    <script src="/session.js"></script>
+    <script src="/oauth-authorize.js"></script>
+  </body>
+</html>

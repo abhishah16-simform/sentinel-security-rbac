@@ -25,3 +25,26 @@ GET {{baseUrl}}/v1/oauth/authorize?response_type=token&client_id={{clientId}}&re
 
 ### An Application Scope: 302 with error=invalid_scope
 GET {{baseUrl}}/v1/oauth/authorize?response_type=code&client_id={{clientId}}&redirect_uri={{redirectUri}}&scope=openid%20access-check&state=xyz&code_challenge={{codeChallenge}}&code_challenge_method=S256
+
+# The hosted page's steps use the refresh cookie as the session, so they live under /v1/auth/refresh
+# and need an Origin of Sentinel (or an allowed origin). Log in with http/auth.http first and paste
+# the refresh cookie. "request" is the query string the authorize endpoint forwarded.
+@refreshToken = paste-refresh-cookie
+@request = response_type=code&client_id={{clientId}}&redirect_uri={{redirectUri}}&scope=openid%20email&state=xyz&nonce=n1&code_challenge={{codeChallenge}}&code_challenge_method=S256
+@tenantId = paste-tenant-id
+
+### Next step: the Tenants that have enabled the Application (401 without a usable cookie)
+POST {{baseUrl}}/v1/auth/refresh/oauth/authorize
+Origin: {{baseUrl}}
+Cookie: sentinel_refresh={{refreshToken}}
+Content-Type: application/json
+
+{ "request": "{{request}}" }
+
+### With the chosen Tenant: the consent step (403 if the Tenant hasn't enabled the Application)
+POST {{baseUrl}}/v1/auth/refresh/oauth/authorize
+Origin: {{baseUrl}}
+Cookie: sentinel_refresh={{refreshToken}}
+Content-Type: application/json
+
+{ "request": "{{request}}", "tenantId": "{{tenantId}}" }

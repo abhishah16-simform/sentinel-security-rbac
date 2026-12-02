@@ -38,6 +38,21 @@ const S256_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 
 type Query = Readonly<Record<string, unknown>>;
 
+/**
+ * A raw query string as the authorize endpoint would see it: a parameter sent more than once
+ * becomes an array, so the validator refuses it exactly as it does on the GET.
+ */
+export function parseQueryString(raw: string): Query {
+  const query: Record<string, string | string[]> = {};
+  for (const [name, value] of new URLSearchParams(raw)) {
+    // Not a parameter the flow knows, and assigning it would replace the object's prototype.
+    if (name === '__proto__') continue;
+    const existing = query[name];
+    query[name] = existing === undefined ? value : [...(Array.isArray(existing) ? existing : [existing]), value];
+  }
+  return query;
+}
+
 /** Marks a parameter that was sent more than once (RFC 6749 section 3.1 forbids it). */
 const REPEATED = Symbol('repeated');
 

@@ -11,11 +11,13 @@ import { SessionsService } from './sessions.service';
 
 /**
  * Login, refresh, Tenant switching and logout. Imports ApplicationsModule for CookieOriginGuard
- * (Applications' allowed origins); ApplicationsModule never imports this module.
+ * (Applications' allowed origins); ApplicationsModule never imports this module. Exports
+ * RefreshTokenService to the Authorization Server, whose hosted pages use the refresh cookie.
  */
 @Module({
   imports: [AccessTokenModule, ApplicationsModule, AuditModule, IdentityModule, TenancyModule],
   controllers: [SessionsController, MeController],
   providers: [RefreshTokenService, SessionsService],
+  exports: [RefreshTokenService],
 })
 export class SessionsModule {}
