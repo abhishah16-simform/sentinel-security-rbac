@@ -44,6 +44,8 @@ model User {
   securityAlertsAbout     SecurityAlert[]          @relation("SecurityAlertSubject")
   securityAlertsCaused    SecurityAlert[]          @relation("SecurityAlertActor")
   securityAlertsAcked     SecurityAlert[]          @relation("SecurityAlertAcknowledgedBy")
+  consents                Consent[]
+  authorizationCodes      AuthorizationCode[]
 
   @@map("users")
 }
@@ -121,15 +123,26 @@ model RefreshChain {
   /// Not named tenantId: this table is platform-level, and a tenantId column marks a Tenant-owned table.
   activeTenantId     String?   @db.Uuid
   activeMembershipId String?   @db.Uuid
+  /// How the login authenticated, as OIDC amr values (pwd, mfa, fed); copied into ID tokens.
+  amr                String[]  @default([])
+  /// Set when the chain was issued to an Application through the Authorization Code flow: its
+  /// tokens go to that client only, in the token response body, never in Sentinel's cookie.
+  /// Null for Sentinel's own logins.
+  applicationId      String?   @db.Uuid
+  /// The Scopes granted to applicationId; empty for Sentinel's own logins.
+  scopes             String[]  @default([])
   revokedAt          DateTime?
   createdAt          DateTime  @default(now())
 
-  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  activeTenant     Tenant?        @relation(fields: [activeTenantId], references: [id], onDelete: SetNull)
-  activeMembership Membership?    @relation(fields: [activeMembershipId], references: [id], onDelete: SetNull)
-  tokens           RefreshToken[]
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeTenant       Tenant?             @relation(fields: [activeTenantId], references: [id], onDelete: SetNull)
+  activeMembership   Membership?         @relation(fields: [activeMembershipId], references: [id], onDelete: SetNull)
+  application        Application?        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  tokens             RefreshToken[]
+  authorizationCodes AuthorizationCode[]
 
   @@index([userId])
+  @@index([applicationId, userId])
   @@map("refresh_chains")
 }
 
@@ -183,6 +196,7 @@ model Tenant {
   accessReviews       AccessReview[]
   accessReviewItems   AccessReviewItem[]
   securityAlerts      SecurityAlert[]
+  authorizationCodes  AuthorizationCode[]
 
   @@map("tenants")
 }
@@ -196,10 +210,11 @@ model Membership {
   isTenantAdmin Boolean  @default(false)
   createdAt     DateTime @default(now())
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  refreshChains   RefreshChain[]
-  roleAssignments RoleAssignment[]
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshChains      RefreshChain[]
+  roleAssignments    RoleAssignment[]
+  authorizationCodes AuthorizationCode[]
 
   @@unique([tenantId, userId])
   @@index([userId])
@@ -260,10 +275,10 @@ enum ClientType {
 
 /// An outside system that relies on Sentinel to log its users in and to make access decisions.
 model Application {
-  id               String   @id @default(uuid()) @db.Uuid
+  id               String     @id @default(uuid()) @db.Uuid
   name             String
   /// Public identifier the Application sends with its secret (HTTP Basic user name).
-  clientId         String   @unique
+  clientId         String     @unique
   /// Confidential clients hold a secret; public clients (browser or native apps) have none.
   clientType       ClientType @default(confidential)
   /// SHA-256 of the client secret. The secret itself is shown once, when issued. Null when the
@@ -276,8 +291,11 @@ model Application {
   allowedOrigins   String[]
   /// The Scopes the Application may request in a token, such as access-check.
   allowedScopes    String[]   @default([])
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  /// Where the Authorization Code flow may send codes. Compared as exact strings, never fetched;
+  /// each is HTTPS, or http://localhost for development.
+  redirectUris     String[]   @default([])
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
   resourceTypes       ResourceType[]
   roleTemplates       RoleTemplate[]
@@ -287,8 +305,71 @@ model Application {
   registeredResources RegisteredResource[]
   accessReviews       AccessReview[]
   securityAlerts      SecurityAlert[]
+  consents            Consent[]
+  authorizationCodes  AuthorizationCode[]
+  refreshChains       RefreshChain[]
 
   @@map("applications")
+}
+
+// ---------------------------------------------------------------------------
+// Authorization Server (platform-level: no tenantId, no RLS)
+//
+// A Consent is a User's, across every Tenant. An authorization code names its Membership's Tenant
+// as membershipTenantId (not tenantId), like RefreshChain.activeTenantId.
+// ---------------------------------------------------------------------------
+
+/// A User's approval that an Application may receive these Scopes on their behalf. One row per
+/// (User, Application): approving more Scopes widens it, and withdrawing deletes it.
+model Consent {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  applicationId String   @db.Uuid
+  scopes        String[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, applicationId])
+  @@index([applicationId])
+  @@map("consents")
+}
+
+/// An authorization code: 60 seconds, single use, only its SHA-256 hash stored. Bound to everything
+/// the token request must match or carry into the tokens. Using it sets usedAt; using it again
+/// revokes refreshChainId, the chain issued from it. The Scheduler deletes expired codes.
+model AuthorizationCode {
+  id                 String    @id @default(uuid()) @db.Uuid
+  codeHash           String    @unique
+  applicationId      String    @db.Uuid
+  redirectUri        String
+  /// BASE64URL(SHA-256(code_verifier)); only S256 is accepted.
+  codeChallenge      String
+  userId             String    @db.Uuid
+  membershipId       String    @db.Uuid
+  /// The Membership's Tenant (the token's tid). Not named tenantId: this table is platform-level.
+  membershipTenantId String    @db.Uuid
+  scopes             String[]
+  nonce              String?
+  /// When the User authenticated, and how (OIDC amr), for the ID token.
+  authTime           DateTime
+  amr                String[]
+  expiresAt          DateTime
+  usedAt             DateTime?
+  /// The refresh chain issued from this code (offline_access only).
+  refreshChainId     String?   @db.Uuid
+  createdAt          DateTime  @default(now())
+
+  application      Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  membership       Membership    @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  membershipTenant Tenant        @relation(fields: [membershipTenantId], references: [id], onDelete: Cascade)
+  refreshChain     RefreshChain? @relation(fields: [refreshChainId], references: [id], onDelete: SetNull)
+
+  @@index([expiresAt])
+  @@map("authorization_codes")
 }
 
 /// A kind of thing an Application protects (Application Schema). Never removed, only Deprecated.
