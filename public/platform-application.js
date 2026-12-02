@@ -171,6 +171,7 @@
     if (isPublic) document.getElementById('secret-box').hidden = true;
     document.getElementById('tokens-client-type').value = application.clientType;
     ScopePicker.render(document.getElementById('tokens-scopes'), application.allowedScopes);
+    document.getElementById('tokens-redirect-uris').value = application.redirectUris.join('\n');
     schema.replaceChildren.apply(schema, application.resourceTypes.map(resourceTypeItem));
     document.getElementById('schema-empty').hidden = application.resourceTypes.length > 0;
   }
@@ -409,6 +410,12 @@
     }
   });
 
+  function lines(value) {
+    return String(value || '')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
   const tokensForm = document.getElementById('tokens-form');
   handleForm(tokensForm, message, async function (data) {
     const clientType = String(data.get('clientType'));
@@ -422,7 +429,11 @@
     const updated = await Sentinel.api(base, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clientType: clientType, allowedScopes: ScopePicker.selected(data) }),
+      body: JSON.stringify({
+        clientType: clientType,
+        allowedScopes: ScopePicker.selected(data),
+        redirectUris: lines(data.get('redirectUris')),
+      }),
     });
     render(updated);
     showMessage(message, 'Token settings saved.', 'success');

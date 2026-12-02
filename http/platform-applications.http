@@ -16,6 +16,21 @@ Content-Type: application/json
 
 { "name": "Billing", "allowedOrigins": ["https://billing.example.com", "http://localhost:5173"] }
 
+### Register a public client for the Authorization Code flow (ticket 21). Redirect URIs are matched
+###    exactly: HTTPS, or http://localhost for development; no fragment or user info (else 400).
+POST {{baseUrl}}/v1/platform/applications
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "name": "Billing SPA", "allowedOrigins": ["http://localhost:5173"], "clientType": "public", "allowedScopes": ["openid", "profile", "email", "offline_access"], "redirectUris": ["http://localhost:5173/callback"] }
+
+### Replace an Application's redirect URIs (the whole list)
+PATCH {{baseUrl}}/v1/platform/applications/{{applicationId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "redirectUris": ["https://billing.example.com/callback", "http://localhost:5173/callback"] }
+
 ### Applications, newest first (paginated: limit, cursor)
 GET {{baseUrl}}/v1/platform/applications
 Authorization: Bearer {{accessToken}}

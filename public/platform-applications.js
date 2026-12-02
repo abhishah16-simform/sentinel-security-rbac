@@ -74,6 +74,9 @@
         allowedOrigins: origins,
         clientType: data.get('clientType'),
         allowedScopes: ScopePicker.selected(data),
+        redirectUris: String(data.get('redirectUris') || '')
+          .split(/\s+/)
+          .filter(Boolean),
       }),
     });
     form.reset();

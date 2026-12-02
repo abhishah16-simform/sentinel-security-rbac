@@ -36,7 +36,7 @@ export const AUDIT_EVENT_TYPES = {
   'platform.admin_created': 'Created Platform Admin',
   'application.registered': 'Registered Application',
   'application.secret_rotated': 'Rotated client secret',
-  'application.updated': 'Changed Application client type or Scopes',
+  'application.updated': 'Changed Application client type, Scopes or redirect URIs',
   'application.resource_type_added': 'Added Resource Type',
   'application.resource_type_deprecated': 'Deprecated Resource Type',
   'application.action_added': 'Added Action',

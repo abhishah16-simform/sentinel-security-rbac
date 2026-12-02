@@ -42,7 +42,7 @@ export class ApplicationsController {
   }
 
   /**
-   * Change the client type or allowed Scopes. Making the Application public removes its secret; 409
+   * Change the client type, allowed Scopes or redirect URIs. Making the Application public removes its secret; 409
    * when issuing a secret for a public client.
    */
   @Patch(':applicationId')

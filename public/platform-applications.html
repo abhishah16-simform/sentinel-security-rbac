@@ -71,6 +71,11 @@
                     <option value="public">Public: runs in a browser or on a device, no secret</option>
                   </select>
                 </label>
+                <label>
+                  Redirect URIs
+                  <textarea name="redirectUris" placeholder="https://billing.example.com/callback"></textarea>
+                  <span class="hint">Optional. One per line, matched exactly. HTTPS, or http://localhost for development. Authorization codes are sent only here.</span>
+                </label>
                 <fieldset class="checks">
                   <legend>Allowed Scopes</legend>
                   <div class="check-list" id="register-scopes"></div>

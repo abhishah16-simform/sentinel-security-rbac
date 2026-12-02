@@ -6,8 +6,11 @@ import { trimString } from '../../common/transforms';
 
 export const APPLICATION_NAME_MAX_LENGTH = 100;
 export const MAX_ALLOWED_ORIGINS = 20;
+export const MAX_REDIRECT_URIS = 20;
 /** Longer than any real origin; the service checks the format. */
 const ORIGIN_MAX_LENGTH = 200;
+/** Longer than any sensible redirect URI; the service checks the format. */
+const REDIRECT_URI_MAX_LENGTH = 500;
 const CLIENT_TYPES: readonly ClientType[] = Object.values(ClientType);
 
 export class RegisterApplicationDto {
@@ -35,6 +38,14 @@ export class RegisterApplicationDto {
   @ArrayMaxSize(SCOPES.length)
   @IsIn(SCOPES, { each: true })
   allowedScopes?: string[];
+
+  /** Where the Authorization Code flow may send codes, matched exactly. None by default. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_REDIRECT_URIS)
+  @IsString({ each: true })
+  @MaxLength(REDIRECT_URI_MAX_LENGTH, { each: true })
+  redirectUris?: string[];
 }
 
 /** A Platform Admin's change to how an Application may get tokens. Omitted fields stay as they are. */
@@ -48,4 +59,12 @@ export class UpdateApplicationDto {
   @ArrayMaxSize(SCOPES.length)
   @IsIn(SCOPES, { each: true })
   allowedScopes?: string[];
+
+  /** Replaces the whole list. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_REDIRECT_URIS)
+  @IsString({ each: true })
+  @MaxLength(REDIRECT_URI_MAX_LENGTH, { each: true })
+  redirectUris?: string[];
 }

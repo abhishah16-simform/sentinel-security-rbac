@@ -19,6 +19,8 @@ export interface ApplicationSummary {
   readonly clientType: ClientType;
   readonly allowedOrigins: readonly string[];
   readonly allowedScopes: readonly string[];
+  /** Where the Authorization Code flow may send codes, matched as exact strings. */
+  readonly redirectUris: readonly string[];
   /** When the current secret was issued; null when the Application has no secret. */
   readonly secretIssuedAt: Date | null;
   readonly createdAt: Date;
@@ -61,12 +63,15 @@ export interface RegisterApplicationInput {
   readonly allowedOrigins: readonly string[];
   readonly clientType?: ClientType;
   readonly allowedScopes?: readonly string[];
+  readonly redirectUris?: readonly string[];
 }
 
 /** A Platform Admin's change to how an Application may get tokens. Omitted fields stay as they are. */
 export interface UpdateApplicationInput {
   readonly clientType?: ClientType;
   readonly allowedScopes?: readonly string[];
+  /** Replaces the whole list. */
+  readonly redirectUris?: readonly string[];
 }
 
 const WITH_SCHEMA = {
@@ -84,6 +89,7 @@ function toSummary(application: ApplicationRow): ApplicationSummary {
     clientType: application.clientType,
     allowedOrigins: application.allowedOrigins,
     allowedScopes: application.allowedScopes,
+    redirectUris: application.redirectUris,
     secretIssuedAt: application.secretIssuedAt,
     createdAt: application.createdAt,
   };
@@ -124,6 +130,33 @@ export function normalizeOrigin(raw: string): string {
     throw new BadRequestException(`"${raw}" must be just scheme, host and port, such as https://app.example.com`);
   }
   return url.origin;
+}
+
+/**
+ * Checks a redirect URI and returns it trimmed but otherwise as given: the authorize endpoint
+ * compares redirect URIs as exact strings (RFC 6749 section 3.1.2), so the stored form must be the
+ * one the Application sends. It must be absolute with no fragment and no user info, and use HTTPS,
+ * or plain HTTP only on localhost for development.
+ */
+export function checkRedirectUri(raw: string): string {
+  const uri = raw.trim();
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    throw new BadRequestException(`"${raw}" is not a valid redirect URI`);
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === 'localhost')) {
+    throw new BadRequestException(`"${raw}" must use https (http is allowed only for localhost)`);
+  }
+  if (url.username || url.password || uri.includes('#')) {
+    throw new BadRequestException(`"${raw}" must not contain user info or a fragment`);
+  }
+  return uri;
+}
+
+function checkRedirectUris(uris: readonly string[]): string[] {
+  return [...new Set(uris.map(checkRedirectUri))];
 }
 
 /** The Scopes without repeats, in the order SCOPES lists them. Throws 400 for an unknown Scope. */
@@ -205,6 +238,7 @@ export class ApplicationsService {
   async register(actorUserId: string, input: RegisterApplicationInput): Promise<RegisteredApplication> {
     const allowedOrigins = [...new Set(input.allowedOrigins.map(normalizeOrigin))];
     const allowedScopes = normalizeScopes(input.allowedScopes ?? []);
+    const redirectUris = checkRedirectUris(input.redirectUris ?? []);
     const clientType = input.clientType ?? 'confidential';
     const clientSecret = clientType === 'confidential' ? generateOpaqueToken() : null;
     const application = await this.prisma.$transaction(async (tx) => {
@@ -217,6 +251,7 @@ export class ApplicationsService {
           secretIssuedAt: clientSecret === null ? null : new Date(),
           allowedOrigins,
           allowedScopes,
+          redirectUris,
         },
         include: WITH_SCHEMA,
       });
@@ -226,6 +261,7 @@ export class ApplicationsService {
         clientType,
         allowedOrigins: allowedOrigins.join(' '),
         allowedScopes: allowedScopes.join(' '),
+        redirectUris: redirectUris.join(' '),
       });
       return created;
     });
@@ -233,12 +269,13 @@ export class ApplicationsService {
   }
 
   /**
-   * Changes the client type or allowed Scopes. Making an Application public removes its secret, so
+   * Changes the client type, allowed Scopes or redirect URIs. Making an Application public removes its secret, so
    * the secret and every Client Credentials token stop working at once; making it confidential
    * leaves it without a secret until one is issued.
    */
   async update(actorUserId: string, applicationId: string, input: UpdateApplicationInput): Promise<ApplicationDetail> {
     const allowedScopes = input.allowedScopes === undefined ? undefined : normalizeScopes(input.allowedScopes);
+    const redirectUris = input.redirectUris === undefined ? undefined : checkRedirectUris(input.redirectUris);
     await this.prisma.$transaction(async (tx) => {
       const before = await lockApplication(tx, applicationId);
       const clientType = input.clientType ?? before.clientType;
@@ -248,12 +285,14 @@ export class ApplicationsService {
         data: {
           clientType,
           allowedScopes,
+          redirectUris,
           ...(becomesPublic ? { clientSecretHash: null, secretIssuedAt: null } : {}),
         },
       });
       const changes: Record<string, string> = {};
       if (after.clientType !== before.clientType) changes.clientType = after.clientType;
       if (after.allowedScopes.join(' ') !== before.allowedScopes.join(' ')) changes.allowedScopes = after.allowedScopes.join(' ');
+      if (after.redirectUris.join(' ') !== before.redirectUris.join(' ')) changes.redirectUris = after.redirectUris.join(' ');
       if (Object.keys(changes).length > 0) {
         await this.recordIn(tx, 'application.updated', actorUserId, applicationId, changes);
       }

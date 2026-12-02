@@ -67,7 +67,7 @@
               <div class="card-header">
                 <div>
                   <h2 id="tokens-title">Tokens</h2>
-                  <p>How the Application may get tokens. A confidential client with access-check or resources:write can get its own 10-minute token at <span class="mono">POST /v1/oauth/token</span>.</p>
+                  <p>How the Application may get tokens. A confidential client with access-check or resources:write can get its own 10-minute token at <span class="mono">POST /v1/oauth/token</span>. Users log in to it through <span class="mono">GET /v1/oauth/authorize</span> with one of its redirect URIs.</p>
                 </div>
               </div>
               <form id="tokens-form" class="inline-form form">
@@ -83,6 +83,11 @@
                   <legend>Allowed Scopes</legend>
                   <div class="check-list" id="tokens-scopes"></div>
                 </fieldset>
+                <label>
+                  Redirect URIs
+                  <textarea name="redirectUris" id="tokens-redirect-uris" placeholder="https://billing.example.com/callback"></textarea>
+                  <span class="hint">One per line, matched exactly. HTTPS, or http://localhost for development. Authorization codes are sent only here.</span>
+                </label>
                 <div class="actions"><button type="submit"><i data-icon="check"></i>Save</button></div>
               </form>
             </section>
