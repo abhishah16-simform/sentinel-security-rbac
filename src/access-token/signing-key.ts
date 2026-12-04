@@ -86,8 +86,7 @@ export class SigningKey {
       const jwks = await Promise.all(this.publicKeys.map(toPublishedJwk));
       // The same key listed twice (say, the signing key also in JWT_PUBLISHED_KEY_FILES) is published once.
       const unique = jwks.filter((jwk, index) => jwks.findIndex((other) => other.kid === jwk.kid) === index);
-      const keys = { keys: unique };
-      return { signingKeyId: unique[0]?.kid ?? '', jwks: keys, resolver: createLocalJWKSet({ keys: unique }) };
+      return { signingKeyId: unique[0]?.kid ?? '', jwks: { keys: unique }, resolver: createLocalJWKSet({ keys: unique }) };
     })();
     return this.published;
   }

@@ -7,6 +7,7 @@ import { TenancyService, type TenantMembership } from '../tenancy/tenancy.servic
 import { isApplicationEnabledIn } from './application-enabled';
 import { AuthorizationCodeService } from './authorization-codes.service';
 import { type AuthorizationRequest, AuthorizationRequestValidator, errorRedirect, parseQueryString } from './authorization-request';
+import { ConsentsService } from './consents.service';
 import type { ConsentDecision } from './dto/authorization-step.dto';
 
 /** A Tenant the User may log in to the Application through. */
@@ -51,6 +52,7 @@ export class OAuthLoginService {
     private readonly prisma: PrismaService,
     private readonly codes: AuthorizationCodeService,
     private readonly audit: AuditLog,
+    private readonly consents: ConsentsService,
   ) {}
 
   async step(
@@ -103,11 +105,8 @@ export class OAuthLoginService {
 
   /** True when the User's Consent for the Application covers every requested Scope. */
   private async hasConsent(userId: string, request: AuthorizationRequest): Promise<boolean> {
-    const consent = await this.prisma.consent.findUnique({
-      where: { userId_applicationId: { userId, applicationId: request.application.id } },
-      select: { scopes: true },
-    });
-    return consent !== null && request.scopes.every((scope) => consent.scopes.includes(scope));
+    const consented = await this.consents.consentedScopes(userId, request.application.id);
+    return consented !== null && request.scopes.every((scope) => consented.includes(scope));
   }
 
   /**

@@ -65,6 +65,13 @@ export interface ApplicationUserTokenClaims {
   readonly exp: number;
 }
 
+/** The OpenID Connect claims about a User that Scopes release (email with email, name with profile). */
+export interface OidcUserClaims {
+  readonly email?: string;
+  readonly email_verified?: boolean;
+  readonly name?: string;
+}
+
 /** An OpenID Connect ID token's contents, bar iss, iat and exp. */
 export interface IdTokenSubject {
   /** User ID */
@@ -74,10 +81,8 @@ export interface IdTokenSubject {
   readonly authTime: Date;
   readonly nonce: string | null;
   readonly amr: readonly string[];
-  /** Present when the email Scope was granted. */
-  readonly email?: { readonly email: string; readonly verified: boolean };
-  /** Present when the profile Scope was granted. */
-  readonly name?: string;
+  /** The claims the granted Scopes release. */
+  readonly userClaims: OidcUserClaims;
 }
 
 /**
@@ -96,6 +101,11 @@ interface SignOptions {
 
 const MALFORMED = 'Malformed access token';
 const INVALID = 'Invalid or expired access token';
+
+/** The Scopes in a token's space-delimited scope claim. */
+function scopesOf(scope: string): readonly string[] {
+  return scope.split(' ').filter((entry) => entry !== '');
+}
 
 function optionalStringClaim(payload: JWTPayload, name: string): string | undefined {
   const value = payload[name];
@@ -138,7 +148,7 @@ function toApplicationUserClaims(payload: JWTPayload, issuer: string): Applicati
   ) {
     throw new UnauthorizedException('An access token issued to an Application for a User is required');
   }
-  return { sub, clientId: aud, tid, mid, jti, iat, exp, scopes: scope.split(' ').filter((entry) => entry !== '') };
+  return { sub, clientId: aud, tid, mid, jti, iat, exp, scopes: scopesOf(scope) };
 }
 
 function toApplicationClaims(payload: JWTPayload): ApplicationTokenClaims {
@@ -153,7 +163,7 @@ function toApplicationClaims(payload: JWTPayload): ApplicationTokenClaims {
   ) {
     throw new UnauthorizedException('An Application access token is required');
   }
-  return { sub, jti, iat, exp, scopes: scope.split(' ').filter((entry) => entry !== '') };
+  return { sub, jti, iat, exp, scopes: scopesOf(scope) };
 }
 
 /**
@@ -207,11 +217,7 @@ export class AccessTokenService {
   issueIdToken(subject: IdTokenSubject): Promise<string> {
     const claims: JWTPayload = { auth_time: Math.floor(subject.authTime.getTime() / 1000), amr: [...subject.amr] };
     if (subject.nonce !== null) claims.nonce = subject.nonce;
-    if (subject.email) {
-      claims.email = subject.email.email;
-      claims.email_verified = subject.email.verified;
-    }
-    if (subject.name !== undefined) claims.name = subject.name;
+    Object.assign(claims, subject.userClaims);
     return this.sign(claims, { subject: subject.sub, audience: subject.clientId });
   }
 

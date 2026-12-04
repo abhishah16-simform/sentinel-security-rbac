@@ -24,6 +24,15 @@ export class ConsentsService {
     private readonly audit: AuditLog,
   ) {}
 
+  /** The Scopes the User has consented to for the Application, or null with no Consent. */
+  async consentedScopes(userId: string, applicationId: string): Promise<readonly string[] | null> {
+    const consent = await this.prisma.consent.findUnique({
+      where: { userId_applicationId: { userId, applicationId } },
+      select: { scopes: true },
+    });
+    return consent?.scopes ?? null;
+  }
+
   async list(userId: string): Promise<ConsentSummary[]> {
     const consents = await this.prisma.consent.findMany({
       where: { userId },

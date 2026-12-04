@@ -257,7 +257,7 @@ export class OAuthTokenService {
       authTime: identity.authTime,
       nonce: identity.nonce,
       amr: identity.amr,
-      ...scopedUserClaims(profile, grant.scopes),
+      userClaims: scopedUserClaims(profile, grant.scopes),
     });
   }
 
