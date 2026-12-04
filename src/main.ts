@@ -8,6 +8,7 @@ import { JWKS_PATH } from './access-token/jwks.controller';
 import { toOrigin } from './applications/cookie-origin.guard';
 import { TrustedOrigins } from './applications/trusted-origins';
 import { AppModule } from './app.module';
+import { DISCOVERY_PATH } from './authorization-server/discovery.controller';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { bodyParseErrorHandler } from './common/body-parse-errors';
 import { rejectPrototypeKeys } from './common/json-body';
@@ -41,7 +42,7 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
-  app.setGlobalPrefix('v1', { exclude: [JWKS_PATH] });
+  app.setGlobalPrefix('v1', { exclude: [JWKS_PATH, DISCOVERY_PATH] });
   app.useBodyParser('json', { reviver: rejectPrototypeKeys });
   app.useBodyParser('urlencoded', { extended: true });
   app.use(bodyParseErrorHandler);

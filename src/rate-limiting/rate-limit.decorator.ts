@@ -8,7 +8,7 @@ const reflector = new Reflector();
 
 /**
  * Which limit a controller or route counts against. Unmarked routes are the console API ('console').
- * Health and JWKS use @SkipThrottle() instead.
+ * Health, the JWKS and the discovery document use @SkipThrottle() instead.
  */
 export const RateLimit = (category: RateLimitCategory): MethodDecorator & ClassDecorator =>
   SetMetadata(RATE_LIMIT_CATEGORY, category);

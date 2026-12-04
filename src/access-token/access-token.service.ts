@@ -51,6 +51,20 @@ export interface ApplicationUserTokenSubject {
   readonly scopes: readonly string[];
 }
 
+/** The verified contents of a User's access token for an Application (Authorization Code flow). */
+export interface ApplicationUserTokenClaims {
+  /** User ID */
+  readonly sub: string;
+  /** The Application's client ID: the token's aud. */
+  readonly clientId: string;
+  readonly tid: string;
+  readonly mid: string;
+  readonly scopes: readonly string[];
+  readonly jti: string;
+  readonly iat: number;
+  readonly exp: number;
+}
+
 /** An OpenID Connect ID token's contents, bar iss, iat and exp. */
 export interface IdTokenSubject {
   /** User ID */
@@ -106,6 +120,25 @@ function toClaims(payload: JWTPayload): AccessTokenClaims {
     throw new UnauthorizedException(MALFORMED);
   }
   return { sub, jti, iat, exp, pa, tid: optionalStringClaim(payload, 'tid'), mid: optionalStringClaim(payload, 'mid') };
+}
+
+function toApplicationUserClaims(payload: JWTPayload, issuer: string): ApplicationUserTokenClaims {
+  const { sub, aud, jti, iat, exp, scope, tid, mid } = payload;
+  if (
+    typeof sub !== 'string' ||
+    typeof aud !== 'string' ||
+    aud === issuer ||
+    payload.client_id !== undefined ||
+    typeof tid !== 'string' ||
+    typeof mid !== 'string' ||
+    typeof jti !== 'string' ||
+    typeof iat !== 'number' ||
+    typeof exp !== 'number' ||
+    typeof scope !== 'string'
+  ) {
+    throw new UnauthorizedException('An access token issued to an Application for a User is required');
+  }
+  return { sub, clientId: aud, tid, mid, jti, iat, exp, scopes: scope.split(' ').filter((entry) => entry !== '') };
 }
 
 function toApplicationClaims(payload: JWTPayload): ApplicationTokenClaims {
@@ -197,6 +230,16 @@ export class AccessTokenService {
     return toApplicationClaims((await this.verified(token, [this.issuer])).payload);
   }
 
+  /**
+   * The claims of a User's access token issued to an Application (aud is its client ID, typ at+jwt).
+   * Throws 401 for anything else: Sentinel's own tokens, Client Credentials tokens and ID tokens.
+   */
+  async verifyApplicationUserToken(token: string): Promise<ApplicationUserTokenClaims> {
+    const { payload, protectedHeader } = await this.verified(token, null);
+    if (protectedHeader.typ !== APPLICATION_ACCESS_TOKEN_TYPE) throw new UnauthorizedException(INVALID);
+    return toApplicationUserClaims(payload, this.issuer);
+  }
+
   private async sign(claims: JWTPayload, options: SignOptions): Promise<string> {
     const jwt = new SignJWT(claims)
       .setProtectedHeader({ alg: ACCESS_TOKEN_ALGORITHM, typ: options.typ ?? 'JWT', kid: await this.signingKey.keyId() })
@@ -211,13 +254,15 @@ export class AccessTokenService {
 
   private async verified(
     token: string,
-    audiences: readonly string[],
+    /** The audiences accepted, or null when the caller checks aud itself. */
+    audiences: readonly string[] | null,
   ): Promise<{ readonly payload: JWTPayload; readonly protectedHeader: JWTHeaderParameters }> {
+    const keys = await this.signingKey.verificationKeys();
     try {
-      const { payload, protectedHeader } = await jwtVerify(token, this.signingKey.publicKey, {
+      const { payload, protectedHeader } = await jwtVerify(token, keys, {
         algorithms: [ACCESS_TOKEN_ALGORITHM],
         issuer: this.issuer,
-        audience: [...audiences],
+        ...(audiences === null ? {} : { audience: [...audiences] }),
       });
       return { payload, protectedHeader };
     } catch (error: unknown) {

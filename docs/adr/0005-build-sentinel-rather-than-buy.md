@@ -1,0 +1,16 @@
+# Build Sentinel rather than adopt Keycloak, Auth0 or Cognito
+
+Sentinel implements its own logins, OAuth 2.0 and OpenID Connect provider and authorization engine. For most teams that need login for their products, building this is the wrong call, and we want that on record. We built it because Sentinel is a portfolio project whose purpose is to show how these pieces work and fit together, and because its core feature, per-Tenant Roles and Access Checks over Application Schemas registered at runtime (ADR 0001), isn't something any of the three products below offer.
+
+## The options
+
+- **Keycloak** (open source, self-hosted). A full identity provider: OIDC, SAML, social login, MFA, user federation with LDAP, and admin consoles. Free to run, but someone has to run it: upgrades, a Java runtime, its own database, and theme or SPI work to customize flows. Its authorization services exist but are rarely used and awkward for multi-tenant Roles. **Right choice** when a team needs a standards-compliant identity provider, has to keep identities on its own infrastructure (regulation, air-gapped networks) and has the operations capacity to run it.
+- **Auth0** (Okta, hosted). The quickest route to production-grade login: hosted pages, social and enterprise connections, MFA, anomaly detection, Organizations for B2B multi-tenancy, and SDKs for every stack. Priced per monthly active user, with enterprise features in higher tiers, and customization is bounded by what its Actions allow. **Right choice** when time to market matters more than cost at scale, and the team wants no identity infrastructure of its own.
+- **Amazon Cognito** (AWS, hosted). Cheap at volume and integrated with IAM, API Gateway and the rest of AWS. Its hosted UI and customization are limited, migrations out of a user pool are hard (password hashes can't be exported), and multi-tenancy is left to the application. **Right choice** for teams already committed to AWS who need straightforward sign-in for a consumer or internal app at low cost.
+- **Build (Sentinel).** Full control over the data model, flows and audit trail, and fine-grained authorization designed in rather than bolted on. The cost is that every security property (password storage, MFA, lockout, token signing and rotation, PKCE, code reuse detection, CSRF and CORS rules, rate limits) is ours to get right, review and maintain, with no vendor security team behind it. **Right choice** only when identity or authorization *is* the product, when the requirements genuinely can't be met by configuring a product, or, as here, when the point is learning and demonstrating how it works.
+
+## Consequences
+
+- Sentinel follows the published standards (OAuth 2.0, RFC 7636, RFC 9068, OpenID Connect Core and Discovery) rather than inventing protocols, so Applications use standard libraries and could move to one of the products above without rewriting their login code.
+- A production team adopting Sentinel's ideas should consider a hybrid: an off-the-shelf identity provider for logins, and an authorization service like Sentinel's Access Check behind it.
+- Features the products have and Sentinel doesn't (SAML, enterprise SSO connections, passkeys, risk-based MFA, a dedicated security team) are out of scope, not overlooked.

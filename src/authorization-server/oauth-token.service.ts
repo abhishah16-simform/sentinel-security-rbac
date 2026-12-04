@@ -10,6 +10,7 @@ import { type IssuedRefreshToken, RefreshTokenService } from '../sessions/refres
 import { isApplicationEnabledIn } from './application-enabled';
 import { AuthorizationCodeService } from './authorization-codes.service';
 import { OAuthError, type RefusedClient } from './oauth-error';
+import { scopedUserClaims } from './oidc-claims';
 
 /** A token request as received: its parsed body, whether it was form-urlencoded, and HTTP Basic credentials. */
 export interface TokenRequest {
@@ -243,7 +244,7 @@ export class OAuthTokenService {
     };
   }
 
-  /** The ID token, with email and name only when those Scopes were granted. */
+  /** The ID token, with email and name only when those Scopes were granted (scopedUserClaims). */
   private async idToken(
     application: ApplicationSummary,
     grant: UserTokenGrant,
@@ -256,8 +257,7 @@ export class OAuthTokenService {
       authTime: identity.authTime,
       nonce: identity.nonce,
       amr: identity.amr,
-      email: grant.scopes.includes('email') ? { email: profile.email, verified: profile.emailVerified } : undefined,
-      name: grant.scopes.includes('profile') ? `${profile.firstName} ${profile.lastName}`.trim() : undefined,
+      ...scopedUserClaims(profile, grant.scopes),
     });
   }
 

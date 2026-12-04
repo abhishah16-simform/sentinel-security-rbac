@@ -6,6 +6,8 @@ export interface Env {
   readonly APP_URL: string;
   /** Path to the PEM-encoded RSA private key that signs access tokens. */
   readonly JWT_PRIVATE_KEY_FILE: string;
+  /** Paths to other PEM keys (public or private) published in the JWKS and accepted on tokens, for key rotation. */
+  readonly JWT_PUBLISHED_KEY_FILES: readonly string[];
   readonly SMTP_HOST: string;
   readonly SMTP_PORT: number;
   readonly SMTP_USER: string | undefined;
@@ -100,14 +102,18 @@ function parseOrigin(key: string, raw: string): string {
   return url.origin;
 }
 
-function parseOriginList(config: Record<string, unknown>, key: string): readonly string[] {
+/** A comma-separated list, trimmed, without empty entries. */
+function parseList(config: Record<string, unknown>, key: string): readonly string[] {
   const raw = optionalString(config, key);
   if (raw === undefined) return [];
   return raw
     .split(',')
     .map((entry) => entry.trim())
-    .filter((entry) => entry !== '')
-    .map((entry) => parseOrigin(key, entry));
+    .filter((entry) => entry !== '');
+}
+
+function parseOriginList(config: Record<string, unknown>, key: string): readonly string[] {
+  return parseList(config, key).map((entry) => parseOrigin(key, entry));
 }
 
 function parseTrustProxy(config: Record<string, unknown>, key: string): TrustProxy {
@@ -126,6 +132,7 @@ export function validateEnv(config: Record<string, unknown>): Env {
     DATABASE_URL: requireString(config, 'DATABASE_URL'),
     APP_URL: parseOrigin('APP_URL', stringWithDefault(config, 'APP_URL', `http://localhost:${port}`)),
     JWT_PRIVATE_KEY_FILE: stringWithDefault(config, 'JWT_PRIVATE_KEY_FILE', 'keys/jwt-private.pem'),
+    JWT_PUBLISHED_KEY_FILES: parseList(config, 'JWT_PUBLISHED_KEY_FILES'),
     SMTP_HOST: stringWithDefault(config, 'SMTP_HOST', 'localhost'),
     SMTP_PORT: parsePort(config, 'SMTP_PORT', 1025),
     SMTP_USER: optionalString(config, 'SMTP_USER'),

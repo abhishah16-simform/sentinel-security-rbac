@@ -63,7 +63,8 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 | `PORT` | `3000` | HTTP port |
 | `DATABASE_URL` | none | Postgres connection string |
 | `APP_URL` | `http://localhost:$PORT` | Public base URL, used for links in emails and as the access tokens' issuer and audience (changing it ends every access token) |
-| `JWT_PRIVATE_KEY_FILE` | `keys/jwt-private.pem` | PEM RSA private key (2048 bits or more) that signs access tokens |
+| `JWT_PRIVATE_KEY_FILE` | `keys/jwt-private.pem` | PEM RSA private key (2048 bits or more) that signs access tokens and ID tokens |
+| `JWT_PUBLISHED_KEY_FILES` | none | Comma-separated paths to other RSA keys (public or private PEM) to publish in the JWKS and accept on tokens, for [rotating the signing key](#rotating-the-signing-key) |
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | SMTP server (Mailpit in development) |
 | `SMTP_USER` / `SMTP_PASSWORD` | none | SMTP credentials, if the server needs them |
 | `MAIL_FROM` | `Sentinel <no-reply@sentinel.local>` | Sender of Sentinel's emails |
@@ -80,7 +81,7 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 - `POST /v1/auth/login` returns a 10-minute RS256 access token in the body and sets the refresh token in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie whose path is `/v1/auth/refresh`, so the browser sends it nowhere else.
 - `POST /v1/auth/refresh` swaps the cookie for a new refresh token and a new access token. Each refresh token works once. Presenting one that was already used revokes every refresh token from that login.
 - `DELETE /v1/auth/refresh` logs out on this device. `POST /v1/auth/logout-all` (Bearer token) logs out everywhere.
-- Applications verify access tokens with the public key at `/.well-known/jwks.json`. The key ID (`kid`) is the key's RFC 7638 thumbprint, so a new key always gets a new ID.
+- Applications verify access tokens with the public keys at `/.well-known/jwks.json`. Each key ID (`kid`) is the key's RFC 7638 thumbprint, so a new key always gets a new ID. The JWKS can hold more than one key; see [Rotating the signing key](#rotating-the-signing-key).
 - Every access token carries `iss` and `aud`, both Sentinel's public URL (`APP_URL`). Sentinel's own guards accept only that audience and only tokens with a User, so neither a token issued to an Application nor an Application's own Client Credentials token works against the console API. See [OAuth: Client Credentials and Scopes](#oauth-client-credentials-and-scopes).
 - [`http/auth.http`](http/auth.http) walks through the whole flow.
 
@@ -155,6 +156,28 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
 - `GET /v1/me/consents` lists the User's Consents and `DELETE /v1/me/consents/:applicationId` withdraws one, revoking that Application's refresh tokens for the User and any code not yet exchanged. Account settings (`/`) shows them as Connected Applications.
 - Audit Log: `oauth.consent_granted` and `oauth.consent_withdrawn` in the platform chain (a Consent spans Tenants); `oauth.authorization_denied`, `oauth.code_issued`, `oauth.code_reused` and `oauth.user_tokens_issued` in the chosen Tenant's chain. Refused authorize requests are `oauth.authorize_refused` and refused token requests `oauth.token_refused`, both in the platform chain with no actor.
 - [`http/oauth-authorization-code.http`](http/oauth-authorization-code.http) walks through the flow and the token exchange.
+- Why only this flow, and why PKCE even for confidential clients: [ADR 0004](docs/adr/0004-authorization-code-with-pkce-only.md). Why Sentinel is built rather than bought: [ADR 0005](docs/adr/0005-build-sentinel-rather-than-buy.md).
+
+## OpenID Connect: discovery and userinfo
+
+- `GET /.well-known/openid-configuration` (outside `/v1`, next to the JWKS) is the OpenID Connect Discovery document, so a standard OIDC library needs only the issuer URL (`APP_URL`) and a client ID. It lists the issuer, the authorize, token and userinfo endpoints, `jwks_uri`, every Scope, `response_types_supported: ["code"]`, the `authorization_code`, `refresh_token` and `client_credentials` grants, `code_challenge_methods_supported: ["S256"]`, `id_token_signing_alg_values_supported: ["RS256"]`, `token_endpoint_auth_methods_supported: ["client_secret_basic", "none"]` and the claims Sentinel issues (`src/authorization-server/discovery.controller.ts`). Cacheable for 5 minutes and not rate limited, like the JWKS.
+- `GET` or `POST /v1/oauth/userinfo` with `Authorization: Bearer` and a User's access token issued to an Application (`aud` = its client ID, `typ: at+jwt`) carrying `openid`. It answers `{ sub }` plus `email` and `email_verified` with the `email` Scope and `name` with `profile`: the same claims as the ID token. `Cache-Control: no-store`.
+  - Refused with `401` and `WWW-Authenticate: Bearer error="invalid_token"`: Sentinel's own access tokens, Client Credentials tokens, ID tokens, expired or badly signed tokens, and tokens whose Application is gone, whose User is gone or whose Consent was withdrawn (checked on every call, so withdrawing a Consent stops userinfo at once). No token at all gets a bare `Bearer` challenge.
+  - A token without `openid` (say, refreshed with a narrower `scope`) gets `403` with `error="insufficient_scope"`.
+  - Counted in the **application** rate limit category, by client IP.
+- Why access tokens and ID tokens have different audiences, and what checks `aud`: [ADR 0006](docs/adr/0006-token-audiences.md).
+- [`http/oidc-discovery-userinfo.http`](http/oidc-discovery-userinfo.http) fetches the discovery document and calls userinfo.
+
+### Rotating the signing key
+
+Every key in the JWKS verifies tokens, and only `JWT_PRIVATE_KEY_FILE` signs. A token names its key in its `kid` header, so old and new tokens verify side by side. To replace the key without logging anyone out or breaking an Application's cached JWKS:
+
+1. **Generate** the new key: `npm run keys:generate -- keys/jwt-next.pem`.
+2. **Publish it first.** Set `JWT_PUBLISHED_KEY_FILES=keys/jwt-next.pem` and restart. The JWKS now lists both keys; tokens are still signed with the old one. Wait at least as long as Applications cache the JWKS (Sentinel sends `max-age=300`; allow for longer caches in Applications you don't control).
+3. **Switch.** Set `JWT_PRIVATE_KEY_FILE=keys/jwt-next.pem` and `JWT_PUBLISHED_KEY_FILES=keys/jwt-private.pem` (the old key; its public half is enough) and restart. New tokens carry the new `kid`; tokens signed with the old key keep verifying.
+4. **Retire the old key** once every token it signed has expired: 10 minutes for access and ID tokens. Remove it from `JWT_PUBLISHED_KEY_FILES` and restart. Refresh tokens are opaque and unaffected.
+
+A key listed in both settings is published once. Each published key must be an RSA key of at least 2048 bits, or the app refuses to start. If the signing key leaks, skip the waits: switch and retire at once, which ends every access token in flight.
 
 ## Tenant list and suspension
 
@@ -263,7 +286,7 @@ Only `DATABASE_URL` is required. Everything else has a local-development default
   - **application**, per Application: Access Checks and Registered Resource calls (`@RateLimit('application')`).
   - **console**, per User: everything else, the default for an unmarked route. That includes the refresh-cookie endpoints, which have no access token, so they count per IP.
 - The limiter runs before the routes' own guards, so it identifies the caller itself: it verifies the access token, or looks up the client credentials or Client Credentials token (shared with `ClientCredentialsGuard`, so it happens once per request). A caller it can't identify, such as a wrong client secret or an expired token, is counted per IP in that category. A flood of bad credentials is limited too, but can't use up a real Application's or User's own limit.
-- Over the limit: `429 Too many requests` with `Retry-After` (seconds until the window ends). Every limited response has `X-RateLimit-Limit`, `-Remaining` and `-Reset`, and CORS exposes them. Health and JWKS are exempt (`@SkipThrottle()`).
+- Over the limit: `429 Too many requests` with `Retry-After` (seconds until the window ends). Every limited response has `X-RateLimit-Limit`, `-Remaining` and `-Reset`, and CORS exposes them. Health, the JWKS and the discovery document are exempt (`@SkipThrottle()`).
 - Reaching a limit is logged once per caller per window (`[RateLimit] Rate limit reached for console:user:<id>`), not audited, so a flood can't fill the Audit Log.
 - Lockout ([MFA, lockout and password reset](#mfa-lockout-and-password-reset)) still protects each account. Rate limits protect the service.
 - **Cost.** Every limited request writes to Postgres: one upsert on a small table, about as cheap as a write gets, but still a write and a WAL record on the hot path, Access Checks included. That's fine at this project's scale. Redis (an in-memory `INCR` with expiry) is worth adding when that write shows up in latency or database load, for example with many app instances or thousands of Access Checks a second. Swapping it in only means another `ThrottlerStorage`. Application endpoints also look up the client before counting, but that is the lookup `ClientCredentialsGuard` needs anyway (done once per request); only a refused flood of bad credentials pays it without getting further.
